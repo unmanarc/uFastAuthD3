@@ -70,6 +70,7 @@
       {
         data: "appDescription",
         title: "Description",
+        render: DataTable.render.text(),
         searchable: false
       },
       {
@@ -88,7 +89,10 @@
             return '<strong>SYSTEM</strong>';
           }
           var b64Uuid = window.btoa(row.DT_RowData.appCreatorAccountUUID);
-          return '<a href="/accounts?edit=' + b64Uuid + '">' + displayName + '</a>';
+          var link = document.createElement('a');
+          link.href = '/accounts?edit=' + b64Uuid;
+          link.textContent = displayName;
+          return link.outerHTML;
         }
       },
       {

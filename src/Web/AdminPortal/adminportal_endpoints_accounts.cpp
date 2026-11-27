@@ -71,6 +71,8 @@ AdminPortal_Endpoints_Accounts::APIReturn AdminPortal_Endpoints_Accounts::extend
         return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed extend inactivity"};
     }
 
+    LOG_APP->log2(__func__, request.jwtToken->getSubject(), authClientDetails.ipAddress, Logs::LogLevel::INFO,
+                  "Inactivity extension saved for account '%s', validUntil=%lld.", accountUUID.c_str(), static_cast<long long>(validUntil));
     return {};
 }
 
