@@ -1,4 +1,5 @@
 #include "identitymanager_db.h"
+#include "globals.h"
 
 #include <Mantids30/DataFormat/JSON/datatables.h>
 
@@ -15,6 +16,26 @@
 using namespace Mantids30::Core::Memory;
 using namespace Mantids30::DB::Common;
 using namespace Mantids30;
+
+/** @brief Fail closed when the refresh token has no matching live server session. */
+bool IdentityManager_DB::AuthController_DB::isApplicationSessionActive(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId)
+{
+    std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
+    const auto query = _parent->m_sqlConnector->qSelect(
+        "SELECT id FROM logs.applicationAccess_accountSessions "
+        "WHERE f_accountUUID=:accountUUID AND f_appName=:appName AND refresherTokenId=:tokenId "
+        "AND logoutDateTime IS NULL AND refreshTokenExpiration > :now LIMIT 1;",
+        {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":appName", MAKE_VAR(STRING, appName)},
+         {":tokenId", MAKE_VAR(STRING, refresherTokenId)}, {":now", MAKE_VAR(DATETIME, time(nullptr))}}, {});
+    if (!query || !query->isSuccessful())
+    {
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to query active sessions for application '%s'.", std::string(appName).c_str());
+        return false;
+    }
+    // An absent or expired session is a normal negative result, logged by the validator.
+    return query->step();
+}
 
 uint32_t IdentityManager_DB::AuthController_DB::getAccountActiveSessionsCount(std::string_view accountUUID)
 {

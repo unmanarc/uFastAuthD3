@@ -127,88 +127,93 @@ HTTP::Status::Code WebSessionAuthHandler_Endpoints::handleRetokenizeHTML(const s
 }
 
 /**
- * Valida y decodifica el Refresh Token.
- * @param refreshTokenStr El token en string.
- * @param outData Estructura donde se guardarán los datos validados.
- * @param outErrorMessage Mensaje de error si falla (vacío si éxito).
- * @param outErrorType Tipo de error (para mapear a HTTP status).
- * @return true si la validación fue exitosa, false en caso contrario.
+ * @brief Validate a refresh token and its current account and session authorization.
+ * @param refreshTokenStr Serialized refresh token; never included in diagnostics.
+ * @param outData Receives validated token data on success.
+ * @param outErrorMessage Receives the public failure message.
+ * @param outErrorType Receives the failure category used to select the HTTP status.
+ * @return True only when the token, account and session are valid.
  */
 bool WebSessionAuthHandler_Endpoints::validateAndDecodeRefreshToken(const std::string &refreshTokenStr, RefreshTokenData &outData, std::string &outErrorMessage, std::string &outErrorType)
 {
-    // 0. Comprobación inicial de presencia
+    const char *functionName = __func__;
+    // Record every rejection here, including details that must not be exposed to clients.
+    const auto reject = [&](const std::string &type, const std::string &message,
+                            std::string_view app = {}, std::string_view user = {}, const std::string &detail = {})
+    {
+        outErrorType = type;
+        outErrorMessage = message;
+        LOG_APP->log1(functionName, user, Logs::LogLevel::SECURITY_ALERT,
+                      "Refresh token rejected: error=%s, app='%s', reason=%s",
+                      type.c_str(), std::string(app).c_str(), detail.empty() ? message.c_str() : detail.c_str());
+        return false;
+    };
+
     if (refreshTokenStr.empty())
     {
-        outErrorMessage = "Refresh token cookie is missing or empty.";
-        outErrorType = "invalid_refresher";
-        return false;
+        return reject("invalid_refresher", "Refresh token cookie is missing or empty.");
     }
 
-    // 1. Decodificar sin verificar (para obtener claims básicos)
+    // Unverified claims are used only to select the validator, never to authorize a user.
     JWT::Token refreshTokenNoVerified;
     if (!JWT::decodeNoVerify(refreshTokenStr, &refreshTokenNoVerified))
     {
-        outErrorMessage = "Invalid JWT format detected in the provided refresh token.";
-        outErrorType = "invalid_jwt";
-        return false;
+        return reject("invalid_jwt", "Invalid JWT format detected in the provided refresh token.");
     }
 
-    // 2. Extraer Claims básicos
-    std::string refreshTokenApp (DataFormat::JSON::ASSTRING_D(refreshTokenNoVerified.getClaim("app"), ""));
-    std::string tokenType (DataFormat::JSON::ASSTRING_D(refreshTokenNoVerified.getClaim("type"), ""));
-
-    // Validar tipo de token
+    std::string refreshTokenApp(DataFormat::JSON::ASSTRING_D(refreshTokenNoVerified.getClaim("app"), ""));
+    std::string tokenType(DataFormat::JSON::ASSTRING_D(refreshTokenNoVerified.getClaim("type"), ""));
     if (tokenType != "refresher")
     {
-        outErrorMessage = "This is not a Refresher Token.";
-        outErrorType = "invalid_token";
-        return false;
+        return reject("invalid_token", "This is not a Refresher Token.", refreshTokenApp);
     }
-
-    // Validar que la app no esté vacía
     if (refreshTokenApp.empty())
     {
-        outErrorMessage = "Refresh token contains invalid or missing claims.";
-        outErrorType = "invalid_token";
-        return false;
+        return reject("invalid_token", "Refresh token contains invalid or missing claims.");
     }
 
-    // Obtener propiedades de la app
-    ApplicationAuthSettings tokenProps = Globals::getIdentityManager()->applications->getAuthSettingsFromApplication(refreshTokenApp);
-
-    // Validar que la configuración de la app coincida (seguridad)
+    IdentityManager *identityManager = Globals::getIdentityManager();
+    ApplicationAuthSettings tokenProps = identityManager->applications->getAuthSettingsFromApplication(refreshTokenApp);
     if (tokenProps.appName != refreshTokenApp)
     {
-        // Nota: En la función original esto era 500, pero lógicamente es un error de configuración del token/app
-        outErrorMessage = "Configuration error: Application mismatch.";
-        outErrorType = "internal_error";
-        return false;
+        return reject("internal_error", "Configuration error: Application mismatch.", refreshTokenApp);
     }
 
-    // 3. Validar la firma del token
-    std::shared_ptr<Mantids30::DataFormat::JWT> validator = Globals::getIdentityManager()->applications->getAppJWTValidator(refreshTokenApp);
+    const auto validator = identityManager->applications->getAppJWTValidator(refreshTokenApp);
     if (!validator)
     {
-        outErrorMessage = "No JWT validator found for application.";
-        outErrorType = "invalid_app";
-        return false;
+        return reject("invalid_app", "No JWT validator found for application.", refreshTokenApp);
     }
 
     JWT::Token refreshTokenVerified;
     JWT::VerifyError verifyError = JWT::VerifyError::NONE;
     if (!validator->verify(refreshTokenStr, &refreshTokenVerified, &verifyError))
     {
-        outErrorMessage = "Failed to verify refresh token.";
-        outErrorType = "invalid_token";
-        LOG_APP->log1(__func__, "", Logs::LogLevel::SECURITY_ALERT, "Refresh Token verification failed for app %s. Reason: %s",
-                      refreshTokenApp.c_str(), Mantids30::DataFormat::JWT::verifyErrorToString(verifyError).c_str());
-        return false;
+        return reject("invalid_token", "Failed to verify refresh token.", refreshTokenApp, {},
+                      Mantids30::DataFormat::JWT::verifyErrorToString(verifyError));
     }
 
-    // 4. Extraer datos finales para el nuevo token
     const std::string_view refreshTokenUser = refreshTokenVerified.getSubject();
+    const std::string invalidSessionMessage = "The session or account application access is no longer valid.";
+    if (refreshTokenUser.empty() || refreshTokenVerified.getJwtId().empty())
+    {
+        return reject("invalid_refresher", invalidSessionMessage, refreshTokenApp, refreshTokenUser,
+                      "Verified refresh token is missing its subject or token ID.");
+    }
 
-    // 5. Llenar la estructura de salida
+    // A valid signature cannot restore a closed session or revoked account access.
+    AuthenticationResult reason = AuthenticationResult::UNAUTHENTICATED;
+    if (!identityManager->isAccountActiveAndValidForApp(refreshTokenUser, refreshTokenApp, reason, true))
+    {
+        return reject("invalid_refresher", invalidSessionMessage, refreshTokenApp, refreshTokenUser,
+                      authResultToString(reason));
+    }
+    if (!identityManager->authController->isApplicationSessionActive(refreshTokenUser, refreshTokenApp, refreshTokenVerified.getJwtId()))
+    {
+        return reject("invalid_refresher", invalidSessionMessage, refreshTokenApp, refreshTokenUser,
+                      "No matching open, unexpired application session was found.");
+    }
+
     outData.app = refreshTokenApp;
     outData.user = refreshTokenUser;
     outData.jwtId = refreshTokenVerified.getJwtId();
@@ -262,7 +267,8 @@ WebSessionAuthHandler_Endpoints::APIReturn WebSessionAuthHandler_Endpoints::getA
             status = HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR;
             errorMsg = authResultToString(AuthenticationResult::INTERNAL_ERROR);
         }
-        LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT, "%s", errorMsg.c_str());
+        // The validator records the security event; retain request context at debug level.
+        LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::DEBUG, "%s", errorMsg.c_str());
         return {status, errorType, errorMsg};
     }
 

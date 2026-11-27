@@ -31,7 +31,8 @@ APIReturn WebSessionAuthHandler_Endpoints::refreshAccessToken(void *context, con
             status = HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR;
             errorMsg = authResultToString(AuthenticationResult::INTERNAL_ERROR);
         }
-        LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT, "%s", errorMsg.c_str());
+        // The validator records the security event; retain request context at debug level.
+        LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::DEBUG, "%s", errorMsg.c_str());
         return {status, errorType, errorMsg};
     }
 

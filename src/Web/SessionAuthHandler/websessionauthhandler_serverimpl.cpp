@@ -34,6 +34,14 @@ bool JWTDynamicTokenValidatorFunction(const std::string &accessTokenStr, std::st
     ApplicationAuthSettings tokenProps = identityManager->applications->getAuthSettingsFromApplication(appNameStr);
     std::shared_ptr<Mantids30::DataFormat::JWT> validator = identityManager->applications->getAppJWTValidator(appNameStr);
 
+    // Missing or unsupported application keys must reject authentication safely.
+    if (!validator)
+    {
+        LOG_APP->log1(__func__, "", Logs::LogLevel::ERROR,
+                      "JWT validation unavailable for application '%s': missing or unsupported validation configuration.", appNameStr.c_str());
+        return false;
+    }
+
     Mantids30::DataFormat::JWT::VerifyError verifyError = Mantids30::DataFormat::JWT::VerifyError::NONE;
     if (!validator->verify(accessTokenStr, accessToken, &verifyError))
     {

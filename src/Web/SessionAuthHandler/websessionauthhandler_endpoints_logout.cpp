@@ -62,25 +62,51 @@ APIReturn WebSessionAuthHandler_Endpoints::appLogout(void *context, const Reques
     // 5. Clear Cookies
     setLogoutCookies(response, tokenProps);
 
-    std::string sessionPublicData = request.clientRequest->getCookie("SessionPublicData");
-    std::string user;
-    if (!sessionPublicData.empty())
+    // Revoke the session identified by the signed cookie. Public cookies are
+    // display metadata and must never select the account or session to close.
+    const std::string refreshTokenStr = request.clientRequest->getCookie("RefreshToken");
+    if (!refreshTokenStr.empty())
     {
-        std::string decoded = Mantids30::Core::Helpers::Encoders::decodeFromBase64(sessionPublicData);
-        boost::json::value jSessionPublicData;
-        std::string errors;
-        if (Mantids30::DataFormat::JSON::parse(decoded, jSessionPublicData, &errors))
+        const auto validator = identityManager->applications->getAppJWTValidator(appName);
+        JWT::Token refreshToken;
+        JWT::VerifyError verifyError = JWT::VerifyError::NONE;
+        if (!validator)
         {
-            user = Mantids30::DataFormat::JSON::ASSTRING(jSessionPublicData, "user", "");
+            LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::ERROR,
+                          "Logout rejected: JWT validation unavailable for application '%s'.", appName.c_str());
+            response.setError(HTTP::Status::Code::S_401_UNAUTHORIZED, "invalid_refresher", "Invalid refresh token.");
+            return response;
         }
+        if (!validator->verify(refreshTokenStr, &refreshToken, &verifyError))
+        {
+            LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT,
+                          "Logout rejected for application '%s': refresh token verification failed (%s).",
+                          appName.c_str(), JWT::verifyErrorToString(verifyError).c_str());
+            response.setError(HTTP::Status::Code::S_401_UNAUTHORIZED, "invalid_refresher", "Invalid refresh token.");
+            return response;
+        }
+        if (DataFormat::JSON::ASSTRING_D(refreshToken.getClaim("app")) != appName || refreshToken.getClaim("type") != "refresher")
+        {
+            LOG_APP->log2(__func__, refreshToken.getSubject(), authClientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT,
+                          "Logout rejected for application '%s': refresh token application or type mismatch.", appName.c_str());
+            response.setError(HTTP::Status::Code::S_401_UNAUTHORIZED, "invalid_refresher", "Invalid refresh token.");
+            return response;
+        }
+        if (!identityManager->authController->logoutApplicationAuthLog(refreshToken.getSubject(), appName, refreshToken.getJwtId(), IdentityManager::LogoutReason::UserInitiated))
+        {
+            LOG_APP->log2(__func__, refreshToken.getSubject(), authClientDetails.ipAddress, Logs::LogLevel::ERROR,
+                          "Failed to close the application session during logout for application '%s'.", appName.c_str());
+            response.setError(HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed to close the session.");
+            return response;
+        }
+        LOG_APP->log2(__func__, refreshToken.getSubject(), authClientDetails.ipAddress, Logs::LogLevel::INFO,
+                      "Logout completed for application '%s'.", appName.c_str());
     }
-    std::string jwtId = request.clientRequest->getCookie("RefreshTokenId");
-
-    // 6. Close Session in Database
-    identityManager->authController->logoutApplicationAuthLog(user, appName, jwtId, IdentityManager::LogoutReason::UserInitiated);
-
-    // TODO: invalidate the token in the token manager... (put the id in the blacklist)
-    // identityManager->tokenBlacklist->add(refreshTokenVerified.getJwtId());
+    else
+    {
+        LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::DEBUG,
+                      "Logout cleared cookies for application '%s' without a refresh token; no session was selected for revocation.", appName.c_str());
+    }
 
     return response;
 }

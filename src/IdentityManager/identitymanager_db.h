@@ -274,6 +274,7 @@ public:
         bool updateApplicationAuthLogAccessTokenId(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId, std::string_view accessTokenId,
                                                    const time_t &accessTokenExpiration) override;
         bool logoutApplicationAuthLog(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId, LogoutReason reason) override;
+        bool isApplicationSessionActive(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId) override;
 
         // Authentication Schemesw
         std::optional<uint32_t> createAuthenticationScheme(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view description) override;

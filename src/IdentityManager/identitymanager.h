@@ -390,6 +390,9 @@ public:
             = 0;
         virtual bool logoutApplicationAuthLog(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId, LogoutReason reason) = 0;
 
+        /** @brief Check whether a signed refresh token still identifies an open, unexpired session. */
+        virtual bool isApplicationSessionActive(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId) = 0;
+
         /////////////////////////////////////////////////////////////////////////////////
         // authentication:
         /**

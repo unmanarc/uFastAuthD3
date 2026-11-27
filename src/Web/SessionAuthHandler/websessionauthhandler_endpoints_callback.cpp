@@ -64,6 +64,13 @@ APIReturn WebSessionAuthHandler_Endpoints::callback(void *context, const Request
     ApplicationAuthSettings tokenProps = identityManager->applications->getAuthSettingsFromApplication(appNameStr);
     std::shared_ptr<Mantids30::DataFormat::JWT> validator = identityManager->applications->getAppJWTValidator(appNameStr);
 
+    if (!validator)
+    {
+        LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::ERROR,
+                      "Callback rejected: JWT validation unavailable for application '%s'.", appNameStr.c_str());
+        return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "invalid_app", "Application JWT validation is unavailable."};
+    }
+
     JWT::Token accessToken, refreshToken;
     JWT::VerifyError accessTokenError = JWT::VerifyError::NONE;
     JWT::VerifyError refreshTokenError = JWT::VerifyError::NONE;
