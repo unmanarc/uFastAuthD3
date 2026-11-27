@@ -1,359 +1,118 @@
-<div class="tab-pane" id="applications" role="tabpanel" aria-labelledby="applications-tab" style="min-height: 500px;">
+<link rel="stylesheet" href="assets/css/account-applications.css">
 
-    <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
+<div class="tab-pane" id="applications" role="tabpanel" aria-labelledby="applications-tab">
+    <div class="account-applications-header">
+        <div>
+            <h5 class="mb-1">Application access</h5>
+            <p class="text-body-secondary mb-0">Choose an application to manage this account's roles and permissions.</p>
+        </div>
+        <span class="account-applications-save-note"><i class="fas fa-circle-check" aria-hidden="true"></i> Changes save automatically</span>
+    </div>
 
-        <tr id="addApplicationTR">
-            <td align="right">
+    <form id="accountApplicationAddForm" class="account-applications-add">
+        <div class="flex-grow-1">
+            <label for="applicationsLeft" class="form-label fw-semibold">Give access to an application</label>
+            <select class="form-select" id="applicationsLeft" aria-describedby="accountApplicationAddHint" disabled>
+                <option value="">Loading applications…</option>
+            </select>
+            <div class="form-text" id="accountApplicationAddHint">Add an application, then assign the roles or permissions this account needs.</div>
+        </div>
+        <button type="submit" class="btn btn-primary" id="accountApplicationAddButton" disabled>
+            <i class="fas fa-plus me-1" aria-hidden="true"></i> Add application
+        </button>
+    </form>
 
+    <p id="accountApplicationsFeedback" class="visually-hidden" role="status" aria-live="polite"></p>
+    <div id="accountApplicationsLoading" class="account-applications-empty" role="status">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> Loading application access…
+    </div>
+    <div id="accountApplicationsError" class="alert alert-danger mt-3" role="alert" hidden>
+        <span>Application access could not be loaded.</span>
+        <button type="button" class="btn btn-sm btn-outline-danger ms-2" id="accountApplicationsRetry">Try again</button>
+    </div>
+    <div id="accountApplicationsEmpty" class="account-applications-empty" hidden>
+        <i class="fas fa-cubes account-applications-empty-icon" aria-hidden="true"></i>
+        <h6>No application access yet</h6>
+        <p class="text-body-secondary mb-0">Use “Add application” above to give this account access.</p>
+    </div>
 
-                <div class="row g-3 align-items-center mb-4">
-                    <div class="col">
-                        <select class="form-select" aria-label="Default select example" id="applicationsLeft"
-                            style="min-width: 300px;">
-                        </select>
-                    </div>
-                    <div class="col-auto">
-                        <button type="button" class="btn btn-outline-success"
-                            onclick="javascript:addAccountToApplication()">Add
-                            Application</button>
-                    </div>
+    <div class="account-applications-workspace" id="accountApplicationsWorkspace" hidden>
+        <aside class="account-applications-sidebar" aria-label="Assigned applications">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="mb-0">Assigned applications</h6>
+                <span class="badge text-bg-secondary" id="accountApplicationsCount">0</span>
+            </div>
+            <label for="accountApplicationsSearch" class="visually-hidden">Search assigned applications</label>
+            <input type="search" class="form-control mb-3" id="accountApplicationsSearch" placeholder="Search applications…">
+            <div id="accountApplicationsList" class="account-applications-list"></div>
+            <p id="accountApplicationsNoMatches" class="text-body-secondary mt-3" hidden>No applications match your search.</p>
+        </aside>
+        <section id="accountApplicationDetail" class="account-applications-detail" aria-labelledby="accountApplicationName"></section>
+    </div>
+
+    <template id="accountApplicationListItemTemplate">
+        <button type="button" class="account-application-item">
+            <span class="account-application-item-name"></span>
+            <span class="account-application-item-description text-body-secondary"></span>
+            <span class="account-application-item-summary text-body-secondary"></span>
+        </button>
+    </template>
+
+    <template id="accountApplicationDetailTemplate">
+        <div class="account-application-heading">
+            <div class="d-flex gap-3 align-items-start">
+                <span class="account-application-icon"><i class="fas fa-cubes" aria-hidden="true"></i></span>
+                <div class="account-application-title">
+                    <h5 id="accountApplicationName" class="mb-1" tabindex="-1"></h5>
+                    <p id="accountApplicationDescription" class="text-body-secondary mb-0"></p>
                 </div>
+            </div>
+            <button type="button" class="btn btn-outline-danger btn-sm" data-action="remove-application">
+                Remove access
+            </button>
+        </div>
+        <div class="account-application-summary" aria-label="Access summary">
+            <span><strong data-count="roles"></strong> <span data-label="roles">roles</span></span>
+            <span><strong data-count="direct"></strong> <span data-label="direct">direct permissions</span></span>
+            <span><strong data-count="effective"></strong> <span data-label="effective">effective permissions</span></span>
+        </div>
 
+        <section class="account-application-section" aria-labelledby="accountApplicationRolesTitle">
+            <h6 id="accountApplicationRolesTitle">Roles</h6>
+            <p class="text-body-secondary">Assign a role to grant a predefined set of permissions.</p>
+            <form data-kind="role" class="account-application-grant">
+                <label for="accountApplicationRole" class="visually-hidden">Role to assign</label>
+                <select class="form-select" id="accountApplicationRole"></select>
+                <button type="submit" class="btn btn-outline-primary">Assign role</button>
+            </form>
+            <ul class="account-application-permissions" data-list="roles" aria-label="Assigned roles"></ul>
+        </section>
 
-            </td>
-        </tr>
+        <section class="account-application-section" aria-labelledby="accountApplicationScopesTitle">
+            <h6 id="accountApplicationScopesTitle">Direct permissions <span class="text-body-secondary fw-normal">(scopes)</span></h6>
+            <p class="text-body-secondary">Grant individual permissions in addition to those provided by roles.</p>
+            <form data-kind="scope" class="account-application-grant">
+                <label for="accountApplicationScope" class="visually-hidden">Permission to grant</label>
+                <select class="form-select" id="accountApplicationScope"></select>
+                <button type="submit" class="btn btn-outline-primary">Grant permission</button>
+            </form>
+            <ul class="account-application-permissions" data-list="direct" aria-label="Direct permissions"></ul>
+        </section>
 
-        <tr>
-            <td align="center">
-                <h5 style="text-align: left;">User Applications:</h5>
-                <hr>
-            </td>
-        </tr>
-
-        <tr>
-            <td align="center" id="accountScopesTD">
-            </td>
-        </tr>
-
-    </table>
+        <details class="account-application-effective">
+            <summary>View effective permissions <span class="badge text-bg-secondary ms-1" data-count="effective"></span></summary>
+            <p class="text-body-secondary mt-3">All permissions this account can use. Inherited permissions come from roles and cannot be removed here.</p>
+            <ul class="account-application-permissions" data-list="effective" aria-label="Effective permissions"></ul>
+        </details>
+        <div class="account-application-remove alert alert-danger mt-3" role="group" aria-labelledby="accountApplicationRemoveTitle" hidden>
+            <h6 id="accountApplicationRemoveTitle">Remove access to this application?</h6>
+            <p>This account will no longer have access to this application. Direct permissions will be removed.</p>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-danger btn-sm" data-action="confirm-remove">Remove application access</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-action="cancel-remove">Keep access</button>
+            </div>
+        </div>
+    </template>
 </div>
 
-<script>
-
-    function populateAccountApplications() {
-        document.getElementById('accountScopesTD').innerHTML = "";
-        document.getElementById('applicationsLeft').innerHTML = "";
-
-        $.ajax({
-            url: '/api/v1/getAccountApplications',
-            type: 'GET',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                accountUUID: currentAccountUUID
-            }),
-            success: function (response, textStatus, xhr) {
-                if (response["applicationsLeft"] != null) {
-                    for (let applicationLeft of response["applicationsLeft"]) {
-
-                        var sel = document.getElementById('applicationsLeft');
-                        var opt = document.createElement('option');
-                        opt.appendChild(document.createTextNode(applicationLeft["name"] + ': ' + applicationLeft["description"]));
-                        opt.value = applicationLeft["name"];
-                        sel.appendChild(opt);
-                    }
-                }
-
-                if (response["applications"] != null) {
-                    let appId = 0;
-                    for (let application of response["applications"]) {
-
-                        $("#accountScopesTD").append(`
-                                    <input type=hidden id="userapp-key-${appId}">
-                                    <div class="card" style="max-width: 95%; text-align: left;">
-                                        <div class="card-header d-flex justify-content-between align-items-center" style="background-color: #ebffee;">
-                                            <h5 class="mb-0" id="userapp-title-${appId}">Text Left</h5>
-                                            <button type="button" class="btn btn-secondary btn-sm"
-                                                onclick="javascript:removeAccountFromApplication('${appId}')">
-                                                    <i class="fas fa-trash"></i>
-                                                </button>
-                                            </button>
-                                        </div>
-
-                                        <div class="card-body">
-                                            <div class="card" style="text-align: left;">
-                                                <div class="card-header d-flex justify-content-between align-items-center" style="background-color: #ffebee;">
-                                                    <h5 class="mb-0">Application Roles</h5>
-                                                </div>
-                                                <div class="card-body">
-
-                                                    <div class="text-end">
-                                                        <select class="form-select" aria-label="Default select example" id="applicationsRolesLeft-${appId}"
-                                                            style="min-width: 300px;">
-                                                        </select><br>
-                                                        <button type="button" class="btn btn-sm bfsuccess btn-primary"
-                                                            onclick="javascript:addApplicationRoleToAccount('${appId}')">Add Role</button>
-                                                    </div>
-                                                    <br>
-                                                    <p class="card-text">
-                                                    <table class="table table-hover">
-                                                        <thead class="thead-light">
-                                                            <tr bgcolor=grey>
-                                                                <th scope="col">Role Id</th>
-                                                                <th scope="col">Description</th>
-                                                                <th scope="col" style="text-align: right;">Controls</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody id="applicationsDirectRoles-${appId}">
-                                                        </tbody>
-                                                    </table>
-                                                    </p>
-                                                </div>
-                                            </div>
-<br>
-                                            <div class="card" style="text-align: left;">
-                                                <div class="card-header d-flex justify-content-between align-items-center" style="background-color: #dceffc;">
-                                                    <h5 class="mb-0">Application Scopes</h5>
-                                                </div>
-                                                <div class="card-body">
-
-                                                    <div class="text-end">
-                                                        <select class="form-select" aria-label="Default select example" id="applicationsScopesLeft-${appId}"
-                                                            style="min-width: 300px;">
-                                                        </select><br>
-                                                        <button type="button" class="btn btn-sm bfsuccess btn-primary"
-                                                            onclick="javascript:addApplicationScopeToAccount('${appId}')">Add Scope</button>
-                                                    </div>
-                                                    <br>
-                                                    <p class="card-text">
-                                                    <table class="table table-hover">
-                                                        <thead class="thead-light">
-                                                            <tr bgcolor=grey>
-                                                                <th scope="col">Scope Id</th>
-                                                                <th scope="col">Description</th>
-                                                                <th scope="col" style="text-align: right;">Controls</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody id="applicationsDirectScopes-${appId}">
-                                                        </tbody>
-                                                    </table>
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                        </div>
-                                    </div>
-                                    <br>
-                                `
-                        );
-
-
-                        // APP DETAILS:
-                        $(`#userapp-title-${appId}`).text(application["name"] + ': ' + application["description"]);
-                        $(`#userapp-key-${appId}`).val(application["name"]);
-
-                        // ROLES:
-                        if (application["availableRoles"] != null) {
-                            for (let roleLeft of application["availableRoles"]) {
-                                var sel = document.getElementById(`applicationsRolesLeft-${appId}`);
-                                var opt = document.createElement('option');
-                                opt.appendChild(document.createTextNode('[' + roleLeft["id"] + '] ' + roleLeft["description"]));
-                                opt.value = roleLeft["id"];
-                                sel.appendChild(opt);
-                            }
-                        }
-
-                        if (application["usedRoles"] != null) {
-                            let roleInternalId = 0;
-
-                            for (let directRole of application["usedRoles"]) {
-
-                                document.getElementById(`applicationsDirectRoles-${appId}`).innerHTML += `
-                                    <tr> 
-                                    <th scope="row" id=ulist-roleName-${appId}-${roleInternalId} width=20%></th>
-                                    <td id=ulist-roleDescription-${appId}-${roleInternalId}></td>
-                                    <td style="text-align: right;">
-                                        <input type=hidden id="ulist-roleNameByInternalId-${appId}-${roleInternalId}">
-                                        <button type="button" class="btn btn-secondary btn-sm" onclick="javascript:removeApplicationRoleFromAccount(${appId},${roleInternalId});"><i class="fas fa-trash"></i></button>
-                                    </td>
-                                    </tr>`;
-
-                                document.getElementById(`ulist-roleNameByInternalId-${appId}-${roleInternalId}`).value = directRole["id"];
-                                $(`#ulist-roleName-${appId}-${roleInternalId}`).text(directRole["id"]);
-                                $(`#ulist-roleDescription-${appId}-${roleInternalId}`).text(directRole["description"]);
-                                roleInternalId++;
-                            }
-                        }
-
-                        // SCOPES:
-                        if (application["directScopesLeft"] != null) {
-                            for (let scopeLeft of application["directScopesLeft"]) {
-                                var sel = document.getElementById(`applicationsScopesLeft-${appId}`);
-                                var opt = document.createElement('option');
-                                opt.appendChild(document.createTextNode('[' + scopeLeft["id"] + '] ' + scopeLeft["description"]));
-                                opt.value = scopeLeft["id"];
-                                sel.appendChild(opt);
-                            }
-                        }
-
-                        if (application["directScopes"] != null) {
-                            let scopeInternalId = 0;
-
-                            for (let directScope of application["directScopes"]) {
-
-                                document.getElementById(`applicationsDirectScopes-${appId}`).innerHTML += `
-                                    <tr> 
-                                    <th scope="row" id=ulist-scopeId-${appId}-${scopeInternalId} width=20%></th>
-                                    <td id=ulist-scopeDescription-${appId}-${scopeInternalId}></td>
-                                    <td style="text-align: right;">
-                                        <input type=hidden id="ulist-scopeIdByInternalId-${appId}-${scopeInternalId}">
-                                        <button type="button" class="btn btn-secondary btn-sm" onclick="javascript:removeApplicationScopeFromAccount(${appId},${scopeInternalId});"><i class="fas fa-trash"></i></button>
-                                    </td>
-                                    </tr>`;
-
-                                document.getElementById(`ulist-scopeIdByInternalId-${appId}-${scopeInternalId}`).value = directScope["id"];
-                                $(`#ulist-scopeId-${appId}-${scopeInternalId}`).text(directScope["id"]);
-                                $(`#ulist-scopeDescription-${appId}-${scopeInternalId}`).text(directScope["description"]);
-                                scopeInternalId++;
-                            }
-                        }
-                        appId++;
-                    }
-                }
-
-            },
-            error: commonFunctionError
-        });
-    }
-
-    function removeApplicationScopeFromAccount(appId, scopeId) {
-        $.ajax({
-            url: '/api/v1/removeApplicationScopeFromAccount',
-            type: 'DELETE',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                appName: document.getElementById(`userapp-key-${appId}`).value,
-                scopeId: document.getElementById(`ulist-scopeIdByInternalId-${appId}-${scopeId}`).value,
-                accountUUID: currentAccountUUID
-            }),
-            success: function (response) {
-                populateAccountApplications();
-            },
-            error: commonFunctionError
-        });
-    }
-
-
-    function addApplicationRoleToAccount(appId) {
-        var appItems = document.getElementById(`applicationsRolesLeft-${appId}`);
-        var selItem = appItems.selectedIndex;
-        if (selItem == -1) {
-            showTextToastError('Please select an role');
-            document.getElementById(`applicationsRolesLeft-${appId}`).focus();
-            return;
-        }
-
-        $.ajax({
-            url: '/api/v1/addApplicationRoleToAccount',
-            type: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                appName: $(`#userapp-key-${appId}`).val(),
-                roleName: appItems.value,
-                accountUUID: currentAccountUUID
-            }),
-            success: function (response) {
-                populateAccountApplications();
-            },
-            error: commonFunctionError
-        });
-    }
-
-
-    function removeApplicationRoleFromAccount(appId, roleName) {
-        $.ajax({
-            url: '/api/v1/removeApplicationRoleFromAccount',
-            type: 'DELETE',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                appName: document.getElementById(`userapp-key-${appId}`).value,
-                roleName: document.getElementById(`ulist-roleNameByInternalId-${appId}-${roleName}`).value,
-                accountUUID: currentAccountUUID
-            }),
-            success: function (response) {
-                populateAccountApplications();
-            },
-            error: commonFunctionError
-        });
-    }
-
-
-    function addApplicationScopeToAccount(appId) {
-        var appItems = document.getElementById(`applicationsScopesLeft-${appId}`);
-        var selItem = appItems.selectedIndex;
-        if (selItem == -1) {
-            showTextToastError('Please select an scope');
-            document.getElementById(`applicationsScopesLeft-${appId}`).focus();
-            return;
-        }
-
-        $.ajax({
-            url: '/api/v1/addApplicationScopeToAccount',
-            type: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                appName: $(`#userapp-key-${appId}`).val(),
-                scopeId: appItems.value,
-                accountUUID: currentAccountUUID
-            }),
-            success: function (response) {
-                populateAccountApplications();
-            },
-            error: commonFunctionError
-        });
-    }
-
-    function removeAccountFromApplication(appId) {
-        var appName = document.getElementById(`userapp-key-${appId}`).value;
-        showYesNoHTMLDialog("Do you really want to remove this application from the account?", function (result) {
-            if (result) {
-                $.ajax({
-                    url: '/api/v1/removeAccountFromApplication',
-                    type: 'DELETE',
-                    contentType: 'application/json',
-                    data: JSON.stringify({
-                        accountUUID: currentAccountUUID,
-                        appName: appName
-                    }),
-                    success: function (response) {
-                        populateAccountApplications();
-                    },
-                    error: commonFunctionError
-                });
-            }
-        });
-    }
-
-    function addAccountToApplication() {
-        var appItems = document.getElementById("applicationsLeft");
-        var selItem = appItems.selectedIndex;
-        if (selItem == -1) {
-            showTextToastError('Please select an application');
-            document.getElementById("applicationsLeft").focus();
-            return;
-        }
-
-        $.ajax({
-            url: '/api/v1/addAccountToApplication',
-            type: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                accountUUID: currentAccountUUID,
-                appName: appItems.value
-            }),
-            success: function (response) {
-                populateAccountApplications();
-            },
-            error: commonFunctionError
-        });
-    }
-</script>
+<script src="assets/js/account-applications.js"></script>

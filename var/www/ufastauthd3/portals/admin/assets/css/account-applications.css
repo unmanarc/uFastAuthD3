@@ -1,0 +1,276 @@
+/* Keep the account access editor independent of other portal tabs. */
+#applications {
+    padding: 1rem .625rem;
+    min-height: 32rem;
+    font-size: 1rem;
+}
+
+#applications [hidden] {
+    display: none !important;
+}
+
+#applications .account-applications-header,
+#applications .account-applications-add,
+#applications .account-application-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+#applications .account-applications-header {
+    margin-bottom: 1.5rem;
+}
+
+#applications .account-applications-save-note {
+    color: var(--bs-secondary-color);
+    font-size: .875rem;
+    flex-shrink: 0;
+    padding-top: .25rem;
+}
+
+#applications .account-applications-add {
+    padding: 1.25rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    background: var(--bs-tertiary-bg);
+    margin-bottom: 1.5rem;
+}
+
+#applications .account-applications-add > .btn {
+    margin-top: 2rem;
+    flex-shrink: 0;
+}
+
+#applications .account-applications-workspace {
+    display: grid;
+    grid-template-columns: minmax(14rem, 28%) minmax(0, 1fr);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    overflow: hidden;
+}
+
+#applications .account-applications-sidebar {
+    background: var(--bs-tertiary-bg);
+    padding: 1.25rem;
+    border-right: 1px solid var(--bs-border-color);
+    min-width: 0;
+}
+
+#applications .account-applications-list {
+    display: grid;
+    gap: .5rem;
+    max-height: 34rem;
+    overflow-y: auto;
+    padding: .25rem;
+    margin: -.25rem;
+}
+
+#applications .account-application-item {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    border-radius: .5rem;
+    background: transparent;
+    padding: .875rem;
+    color: var(--bs-body-color);
+    overflow-wrap: anywhere;
+}
+
+#applications .account-application-item:hover {
+    background: var(--bs-secondary-bg);
+}
+
+#applications .account-application-item[aria-current="true"] {
+    border-color: #2891c2;
+    background: var(--bs-body-bg);
+    box-shadow: inset .2rem 0 #2891c2;
+}
+
+#applications .account-application-item:focus-visible {
+    outline: 2px solid #2891c2;
+    outline-offset: 1px;
+}
+
+#applications .account-application-item > span {
+    display: block;
+}
+
+#applications .account-application-item-name {
+    font-weight: 600;
+    margin-bottom: .25rem;
+}
+
+#applications .account-application-item-description,
+#applications .account-application-item-summary {
+    font-size: .875rem;
+}
+
+#applications .account-application-item-summary {
+    margin-top: .5rem;
+}
+
+#applications .account-applications-detail {
+    padding: 1.5rem;
+    min-width: 0;
+}
+
+#applications .account-application-icon {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: .625rem;
+    color: #2891c2;
+    background: rgba(40, 145, 194, .12);
+    flex-shrink: 0;
+}
+
+#applications .account-application-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#applications .account-application-heading > .btn {
+    flex-shrink: 0;
+}
+
+#applications .account-application-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    margin-top: 1.25rem;
+    font-size: .875rem;
+    color: var(--bs-secondary-color);
+}
+
+#applications .account-application-summary strong {
+    color: var(--bs-body-color);
+}
+
+#applications .account-application-section {
+    margin-top: 1.5rem;
+    border-top: 1px solid var(--bs-border-color);
+    padding-top: 1.25rem;
+}
+
+#applications .account-application-section > p,
+#applications .account-application-effective > p {
+    font-size: .875rem;
+}
+
+#applications .account-application-grant {
+    display: flex;
+    gap: .5rem;
+    margin-bottom: .75rem;
+}
+
+#applications .account-application-grant .form-select,
+#applications .account-applications-add > div {
+    min-width: 0;
+}
+
+#applications .account-application-grant .btn {
+    flex-shrink: 0;
+}
+
+#applications .account-application-permissions {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+#applications .account-application-permissions > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .75rem 0;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+#applications .account-application-permissions > li:last-child {
+    border-bottom: 0;
+}
+
+#applications .account-application-permission-copy {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#applications .account-application-permission-copy > span {
+    display: block;
+    color: var(--bs-secondary-color);
+    font-size: .875rem;
+    margin-top: .125rem;
+}
+
+#applications .account-application-permissions .btn,
+#applications .account-application-permissions .badge {
+    flex-shrink: 0;
+}
+
+#applications .account-application-effective {
+    padding: 1rem;
+    background: var(--bs-tertiary-bg);
+    border-radius: .5rem;
+    margin-top: 1.25rem;
+}
+
+#applications .account-application-effective summary {
+    cursor: pointer;
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+#applications .account-applications-empty {
+    padding: 3rem 1rem;
+    text-align: center;
+    border: 1px dashed var(--bs-border-color);
+    border-radius: .75rem;
+}
+
+#applications .account-applications-empty-icon {
+    display: block;
+    font-size: 2rem;
+    color: #2891c2;
+    margin-bottom: 1rem;
+}
+
+@media (max-width: 991.98px) {
+    #applications .account-applications-header {
+        flex-direction: column;
+        gap: .5rem;
+    }
+
+    #applications .account-applications-workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #applications .account-applications-sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--bs-border-color);
+    }
+
+    #applications .account-applications-list {
+        max-height: 14rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    #applications .account-applications-add,
+    #applications .account-application-heading,
+    #applications .account-application-grant {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #applications .account-applications-add > .btn {
+        margin-top: 0;
+    }
+
+    #applications .account-applications-detail,
+    #applications .account-applications-sidebar {
+        padding: 1rem;
+    }
+}
