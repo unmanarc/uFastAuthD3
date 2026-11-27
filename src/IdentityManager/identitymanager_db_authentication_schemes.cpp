@@ -1,4 +1,6 @@
 #include "identitymanager_db.h"
+#include "globals.h"
+#include <Mantids30/DB/Common/transaction.h>
 
 #include <Mantids30/DataFormat/JSON/datatables.h>
 
@@ -163,10 +165,21 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
     // Acquire a write lock for thread-safe database modification
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
+    // Keep the old factors intact if any replacement row cannot be inserted.
+    DB::Common::Transaction transaction(*_parent->m_sqlConnector);
+    if (!transaction.isValid())
+    {
+        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to begin the authentication scheme update transaction for scheme %u.", schemeId);
+        return false;
+    }
+
     // Remove existing slots for the scheme
     std::string deleteSql = "DELETE FROM `iam`.`authenticationSchemeUsedSlots` WHERE `f_schemeId` = :schemeId;";
     if (!_parent->m_sqlConnector->qExecuteEx(deleteSql, {{":schemeId", MAKE_VAR(UINT32, schemeId)}}))
     {
+        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to remove existing slots for scheme %u; transaction rollback will be attempted.", schemeId);
         return false; // If deletion fails, return false
     }
 
@@ -180,7 +193,8 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
                                                              {":orderPriority", MAKE_VAR(UINT32, slot.orderPriority)},
                                                              {":optional", MAKE_VAR(BOOL, slot.optional)}}))
         {
-            // If any insert fails, there's limited context here to handle rollback or partial success scenarios
+            LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+                          "Failed to insert slot %u into scheme %u; transaction rollback will be attempted.", slot.slotId, schemeId);
             return false;
         }
     }
@@ -189,5 +203,11 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
         _parent->logSecurityEventOnAuthenticationSchemes(schemeId, SecurityEventAction::UPDATE, "Authentication scheme slots configuration updated", performedBy, clientDetails);
     }
 
-    return true; // Return true if deletion and all insert operations succeed
+    const bool committed = transaction.finalize();
+    if (!committed)
+    {
+        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to commit the authentication scheme update transaction for scheme %u.", schemeId);
+    }
+    return committed;
 }

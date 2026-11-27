@@ -31,7 +31,7 @@ bool IdentityManager::isAccountActiveAndValidForApp(std::string_view accountUUID
     // First, check if the account is disabled, unconfirmed, or expired.
     AccountFlags accountFlags = accounts->getAccountFlags(accountUUID);
 
-    if (!accountFlags.enabled)
+    if (!accountFlags.enabled || accountFlags.blocked)
     {
         reason = AuthenticationResult::DISABLED_ACCOUNT;
         return false;

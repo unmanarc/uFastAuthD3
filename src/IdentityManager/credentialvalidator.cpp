@@ -95,7 +95,8 @@ skipAuthMode:;
         result = AuthenticationResult::EXPIRED_CREDENTIAL;
     }
 
-    if (storedCredential.mustChange && result == AuthenticationResult::AUTHENTICATED)
+    // An explicit reset requirement takes precedence over skippable expiration.
+    if (storedCredential.mustChange && IS_CREDENTIAL_AUTHENTICATED(result))
     {
         result = AuthenticationResult::MUST_CHANGE_CREDENTIAL;
     }

@@ -278,7 +278,11 @@ std::set<ApplicationScope> IdentityManager::ApplicationScopes::getAccountUsableA
     // Take scope from the account
     for (const ApplicationScope &scope : getAccountDirectApplicationScopes(accountUUID, false))
     {
-        x.insert(scope);
+        // Direct grants are scoped to their application, just like role grants.
+        if (scope.appName == appName)
+        {
+            x.insert(scope);
+        }
     }
 
     // Take the scope from the belonging roles
@@ -378,7 +382,9 @@ Credential IdentityManager::AuthController::createNewCredential(const uint32_t &
 
     result.slotDetails = authSlots[slotId];
     result.mustChange = mustChange;
-    result.expirationTimestamp = time(nullptr) + result.slotDetails.defaultExpirationSeconds;
+    // Zero is the persistent representation of a credential that never expires.
+    result.expirationTimestamp = result.slotDetails.defaultExpirationSeconds == 0
+                                     ? 0 : time(nullptr) + result.slotDetails.defaultExpirationSeconds;
 
     if (result.slotDetails.passwordFunction.has_value())
     {

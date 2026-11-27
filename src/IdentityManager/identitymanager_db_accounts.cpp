@@ -34,6 +34,13 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
     DB::Common::Transaction tg(*_parent->m_sqlConnector);
 
+    if (!tg.isValid())
+    {
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to begin the inactivity extension transaction.");
+        return false;
+    }
+
     // Step 1: Delete the existing record if it exists
     // Note: In SQLite, if accountUUID is not unique, this deletes ALL matching rows.
     // Ensure 'accountUUID' is unique or adjust logic if multiple rows per account are possible.
@@ -42,6 +49,8 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
     if (!success)
     {
         // Rollback on failure and return false.
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to delete the previous inactivity extension; requesting transaction rollback.");
         return tg.finalize(false);
     }
 
@@ -54,18 +63,19 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
     if (!success)
     {
         // Rollback on failure and return false.
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to save the inactivity extension; requesting transaction rollback.");
         return tg.finalize(false);
     }
 
-    // Commit the transaction
-    if (!_parent->m_sqlConnector->commitTransaction())
+    // The transaction guard owns the single commit.
+    const bool committed = tg.finalize();
+    if (!committed)
     {
-        // Rollback on failure and return false.
-        return tg.finalize(false);
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+                      "Failed to commit the inactivity extension transaction.");
     }
-
-    // commit the transaction.
-    return tg.finalize();
+    return committed;
 }
 
 CreateAccountResult IdentityManager_DB::Accounts_DB::createAccount(time_t expirationDate, const AccountFlags &accountFlags, const ClientDetails &clientDetails, std::string_view performedBy,
