@@ -117,3 +117,19 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 
 # This will ensure that any file including headers like #include "IdentityManager/identitymanager.h"
 # will find them relative to the src/ directory, no matter where the cpp file is located.
+
+option(UFASTAUTHD3_BUILD_TESTS "Build isolated security regression tests" OFF)
+if (UFASTAUTHD3_BUILD_TESTS)
+    enable_testing()
+    set(REGRESSION_SOURCES ${EDV_SOURCE_FILES} ${EDV_SOURCE_FILES2})
+    list(REMOVE_DUPLICATES REGRESSION_SOURCES)
+    list(REMOVE_ITEM REGRESSION_SOURCES "${CMAKE_SOURCE_DIR}/src/main.cpp")
+    add_executable(ufastauthd3_security_tests tests/security_regressions.cpp ${REGRESSION_SOURCES})
+    get_target_property(APP_INCLUDE_DIRECTORIES ${APP_NAME} INCLUDE_DIRECTORIES)
+    get_target_property(APP_LINK_LIBRARIES ${APP_NAME} LINK_LIBRARIES)
+    target_include_directories(ufastauthd3_security_tests PRIVATE ${APP_INCLUDE_DIRECTORIES})
+    target_link_libraries(ufastauthd3_security_tests ${APP_LINK_LIBRARIES})
+    add_test(NAME security_regressions COMMAND ufastauthd3_security_tests)
+    set_tests_properties(security_regressions PROPERTIES TIMEOUT 30
+        ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_INSTALL_PREFIX}/lib:${CMAKE_INSTALL_PREFIX}/lib64:$ENV{LD_LIBRARY_PATH}")
+endif()
