@@ -159,14 +159,14 @@ function submitChangePassword() {
         },
         data: JSON.stringify(payload),
         success: function (response) {
-            //transientToken = response.transientToken;
+            transientToken = response.transientToken;
             currentStrengthValidator = null;
 
             // Password changed successfully
             $("#changePasswordScreen").addClass('d-none');
             updateTextMessage('Password changed successfully. Continuing login...');
             // Handle response same as authorize (nextSlot, changeCredential, etc.)
-            handleAuthorizeResponse(cachedLastAuthorizeResponse, true);
+            handleAuthorizeResponse(response, true);
         },
         error: function (xhr, status, error) {
             var msg = 'Error: Failed to change password.';

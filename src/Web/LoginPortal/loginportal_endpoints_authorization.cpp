@@ -113,15 +113,13 @@ void LoginPortal_Endpoints::issueTransientAuthTokenResponse(const RequestContext
     boost::json::value &jResponse = *response.responseJSON();
     boost::json::object &jResponseObj = jResponse.as_object();
 
-    // There is a new authenticated current slot:
-    if (authContext->currentSlotId.has_value())
+    // A verified factor can authorize its own replacement without granting a session.
+    if (mustChangeCredential && !canSkipPasswordChange && authContext->currentSlotId.has_value())
     {
-        authContext->authenticatedSlots.insert(authContext->currentSlotId.value());
+        authContext->mustChangeSlots.insert(authContext->currentSlotId.value());
+        LOG_APP->log2(__func__, authContext->accountUUID, request.clientRequest->networkClientInfo.REMOTE_ADDR, Logs::LogLevel::INFO,
+                      "Login requires a credential change for slot %u before a session can be issued.", authContext->currentSlotId.value());
     }
-
-    // This current slot must be changed immediatly:
-    /*if (mustChange)
-        authContext->mustChangeSlots.insert(authContext->currentSlotId.value());*/
 
     std::optional<uint32_t> nextSlotId = std::nullopt;
     if (!requiredAuthSlots.empty())
@@ -135,11 +133,17 @@ void LoginPortal_Endpoints::issueTransientAuthTokenResponse(const RequestContext
 
     if (requiredAuthSlots.empty())
     {
-        //if (authContext->mustChangeSlots.empty())
-        //{
-        // Set the IAM Access Token into the Cookie ONLY if mustchangeslots is empty (to avoid login if not changed)...
-        TokensManager::issueLPTokenCookie(response, request, authContext);
-        //}
+        if (authContext->mustChangeSlots.empty())
+        {
+            TokensManager::issueLPTokenCookie(response, request, authContext);
+        }
+        else
+        {
+            // Do not leave an older SSO cookie usable while a change is pending.
+            response.cookiesMap["LPToken"].deleteCookie();
+            LOG_APP->log2(__func__, authContext->accountUUID, request.clientRequest->networkClientInfo.REMOTE_ADDR, Logs::LogLevel::INFO,
+                          "SSO session withheld: mandatory credential changes remain pending.");
+        }
         jResponseObj["nextSlot"] = boost::json::value{}; // No new slots to be tested.
     }
     else
@@ -171,6 +175,8 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
     // If the token does not exist, it will get the data from the USER INPUT JSON
     if (!authContext->validateAndMerge_TransientAuthTokenIfExist(request.clientRequest->getAuthorizationBearer(), request.inputJSON, request.jwtValidator))
     {
+        LOG_APP->log2(__func__, "", clientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT,
+                      "Authorization rejected: transient token validation failed.");
         return {HTTP::Status::Code::S_403_FORBIDDEN,
                 "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::UNAUTHENTICATED)),
                 authResultToString(AuthenticationResult::UNAUTHENTICATED)};
@@ -178,6 +184,8 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
 
     if (authContext->currentSlotId == std::nullopt)
     {
+        LOG_APP->log2(__func__, authContext->accountUUID, clientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT,
+                      "Authorization rejected: the authentication flow has no pending factor.");
         // You don´t need to authorize anything else! it's already authenticated.
         // code warning: this nullopt check prevent usage of .value() after.
         return {HTTP::Status::Code::S_401_UNAUTHORIZED,
@@ -220,6 +228,9 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
 
         if (requiredAuthSlots.empty())
         {
+            LOG_APP->log2(__func__, authContext->accountUUID, clientDetails.ipAddress, Logs::LogLevel::ERROR,
+                          "Authorization cannot advance: scheme %u has no required factor left for verified slot %u.",
+                          authContext->schemeId, authContext->currentSlotId.value());
             // Why...? at least should exist 1 left.
             return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR,
                     "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::INTERNAL_ERROR)),
@@ -229,6 +240,9 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
         // The current slot should be the first to avoid order change (eg. trying to try the OTP before the pass)...
         if (requiredAuthSlots.begin()->slotId != authContext->currentSlotId.value())
         {
+            LOG_APP->log2(__func__, authContext->accountUUID, clientDetails.ipAddress, Logs::LogLevel::SECURITY_ALERT,
+                          "Authorization rejected for scheme %u: verified slot %u does not match the next required slot %u.",
+                          authContext->schemeId, authContext->currentSlotId.value(), requiredAuthSlots.begin()->slotId);
             return {HTTP::Status::Code::S_400_BAD_REQUEST,
                     "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::BAD_PARAMETERS)),
                     authResultToString(AuthenticationResult::BAD_PARAMETERS)};
@@ -236,6 +250,8 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
 
         // Remove the first element from requiredAuthSlots (which is the authenticated credential)
         requiredAuthSlots.erase(requiredAuthSlots.begin());
+
+        authContext->authenticatedSlots.insert(authContext->currentSlotId.value());
 
         issueTransientAuthTokenResponse(request,
                                         response,

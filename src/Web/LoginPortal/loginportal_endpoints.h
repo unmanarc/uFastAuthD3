@@ -72,6 +72,7 @@ private:
 
     //static bool validateAndMerge_AccessTokenIfExist(const RequestContext &request, LoginPortal_Endpoints::APIReturn &response, std::shared_ptr<TransientAuthenticationContext> authContext);
 
+    /** @brief Return signed continuation state; issue SSO only after all factors and mandatory changes complete. */
     static void issueTransientAuthTokenResponse(const RequestContext &request, Mantids30::Protocol::HTTP::APIReturn &response, const std::shared_ptr<TransientAuthenticationContext> &authContext,
                                                 const std::vector<AuthenticationSchemeUsedSlot> &requiredAuthSlots, bool mustChange, bool canSkipPasswordChange);
 };

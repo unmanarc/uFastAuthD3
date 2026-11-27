@@ -67,7 +67,8 @@ struct TransientAuthenticationContext
         // Validate the token
         if (!transientAuthTokenStr.empty() && transientAuthTokenStr != "null")
         {
-            if (!jwtValidator->verify(transientAuthTokenStr, &transientAuthToken))
+            if (!jwtValidator || !jwtValidator->verify(transientAuthTokenStr, &transientAuthToken) ||
+                transientAuthToken.getClaim("type") != "transient")
             {
                 return false;
             }
@@ -109,6 +110,7 @@ struct TransientAuthenticationContext
         newTransientAuthToken.setClaim("keepAuthenticated", keepAuthenticated);
         newTransientAuthToken.setClaim("type", "transient");
         newTransientAuthToken.setClaim("authenticatedSlots", DataFormat::JSON::fromSet(authenticatedSlots));
+        newTransientAuthToken.setClaim("mustChangeSlots", DataFormat::JSON::fromSet(mustChangeSlots));
         newTransientAuthToken.setClaim("authenticatedSchemes", jAuthenticatedSchemes);
         newTransientAuthToken.setClaim("authenticatedAppsCallbackURLs", jAuthenticatedAppsCallbackURLs);
 
@@ -135,8 +137,13 @@ struct TransientAuthenticationContext
         slotSchemeHash = DataFormat::JSON::ASSTRING(claims, "slotSchemeHash", "");
         schemeId = DataFormat::JSON::ASUINT(claims, "schemeId", UINT32_MAX);
         keepAuthenticated = DataFormat::JSON::ASBOOL(claims, "keepAuthenticated", false);
-        currentSlotId = DataFormat::JSON::ASUINT(claims, "currentSlotId", 0);
+        currentSlotId = std::nullopt;
+        if (!DataFormat::JSON::MEMBER_OR_NULL(claims, "currentSlotId").is_null())
+        {
+            currentSlotId = DataFormat::JSON::ASUINT(claims, "currentSlotId", 0);
+        }
         authenticatedSlots = DataFormat::JSON::toUInt32Set(claims, "authenticatedSlots");
+        mustChangeSlots = DataFormat::JSON::toUInt32Set(claims, "mustChangeSlots");
         jAuthenticatedSchemes = DataFormat::JSON::ASARRAY_OR_EMPTY(transientAuthToken.getClaim("authenticatedSchemes"));
         jAuthenticatedAppsCallbackURLs = DataFormat::JSON::ASARRAY_OR_EMPTY(transientAuthToken.getClaim("authenticatedAppsCallbackURLs"));
 
@@ -157,12 +164,8 @@ struct TransientAuthenticationContext
 
     [[nodiscard]] boost::json::value getAllAuthenticatedSlotsIds() const
     {
-        std::set<uint32_t> result = authenticatedSlots;
-        if (currentSlotId.has_value())
-        {
-            result.insert(currentSlotId.value());
-        }
-        return DataFormat::JSON::fromSet(result);
+        // currentSlotId may identify the next unverified factor in a continuation token.
+        return DataFormat::JSON::fromSet(authenticatedSlots);
     }
 
     [[nodiscard]] boost::json::array getAllAuthenticatedSchemes() const
@@ -198,6 +201,7 @@ struct TransientAuthenticationContext
     std::optional<uint32_t> currentSlotId = std::nullopt;
     std::string slotSchemeHash;
     std::set<uint32_t> authenticatedSlots;
+    std::set<uint32_t> mustChangeSlots; ///< Verified factors that still require a credential change.
 
     boost::json::array jAuthenticatedSchemes;
     boost::json::array jAuthenticatedAppsCallbackURLs;
