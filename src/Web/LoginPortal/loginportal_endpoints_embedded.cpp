@@ -140,7 +140,9 @@ APIReturn LoginPortal_Endpoints::embedToken(void *context, const Mantids30::Serv
                       accountName.c_str());
     }
     else
+    {
         accountUUID = _accountUUID.value();
+    }
 
     // -----------------------------------------------------------------
     // 3b. Validate that the requested scheme is applicable for LOGIN
@@ -259,7 +261,11 @@ APIReturn LoginPortal_Endpoints::embedToken(void *context, const Mantids30::Serv
         // Authenticate the credential
         AuthenticationResult authResult = identityManager->authController->authenticateCredential(authClientDetails, accountUUID, it->second, slotId, Mode::PLAIN, "", authContext);
 
-        if (!IS_CREDENTIAL_AUTHENTICATED(authResult))
+        // This endpoint has no credential-change flow. Only accept unrestricted
+        // credentials, or expiration that the slot policy explicitly allows skipping.
+        const bool expirationMayBeSkipped = authResult == AuthenticationResult::EXPIRED_CREDENTIAL &&
+                                            slot.details.canSkipWhenExpired;
+        if (authResult != AuthenticationResult::AUTHENTICATED && !expirationMayBeSkipped)
         {
             LOG_APP->log2(__func__,
                           accountName,
@@ -316,7 +322,7 @@ APIReturn LoginPortal_Endpoints::embedToken(void *context, const Mantids30::Serv
     TokensManager::ApplicationTokenCommonParams params;
     params.refreshTokenId = refreshTokenId;
     params.appName = appName;
-    params.jwtAccountName = accountName;
+    params.jwtAccountName = accountUUID;
     params.slotIds = authenticatedSlotIds;
     params.appAuthSettings = appAuthSettings;
 
