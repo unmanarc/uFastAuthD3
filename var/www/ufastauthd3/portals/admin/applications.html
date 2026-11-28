@@ -54,10 +54,11 @@
         data: "appName",
         title: "Application Name",
         render: function (data, type, row) {
+          if (type !== 'display') {
+            return data || '';
+          }
           var container = document.createElement('span');
-          var icon = document.createElement('i');
-          icon.className = 'fas fa-window-maximize';
-          container.appendChild(icon);
+          container.appendChild(applicationBrandingUI.createIcon(row.icon));
           container.appendChild(document.createTextNode(' '));
           var nameSpan = document.createElement('span');
           nameSpan.className = 'text-primary';

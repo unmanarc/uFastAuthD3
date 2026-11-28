@@ -23,6 +23,14 @@ $(document).ready(function () {
         window.location.href = "./?app=IAM_USRPORTAL";
     }
     appName = ufad3_loginMode.body.app.name;
+    const branding = ufad3_loginMode.body.app.branding || {};
+    applicationBrandingUI.setLogo(document.getElementById('applicationLoginLogo'), branding.logo);
+    if (applicationBrandingUI.isImageURL(branding.icon)) {
+        const favicon = document.createElement('link');
+        favicon.rel = 'icon';
+        favicon.href = branding.icon;
+        document.head.append(favicon);
+    }
 
     // Set default "Keep me signed in" state based on session cookie configuration
     // If session cookies are used by default, user stays logged in automatically, so unchecked

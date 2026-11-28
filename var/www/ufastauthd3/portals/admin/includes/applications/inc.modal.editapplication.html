@@ -1,5 +1,6 @@
 <script>
     let currentApplication = "";
+    let applicationReadVersion = 0;
 </script>
 
 <div class="modal fade" id="modalEditApplication" data-bs-backdrop="static" data-bs-keyboard="true" tabindex="-1"
@@ -7,7 +8,7 @@
     <div class="modal-dialog modal-dialog-scrollable modal-xl">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="modalEditApplicationLabel"><i class="fas fa-window-maximize"></i> Edit
+                <h5 class="modal-title" id="modalEditApplicationLabel"><span id="editApplicationIcon"></span> Edit
                     Application - <b><span id="editApplicationName" class="text-primary"></span><i
                             class="fas fa-exclamation-triangle text-danger ms-2" id="applicationNameWarning"
                             style="display: none;" title=""></i></span></b></h5>
@@ -22,6 +23,12 @@
                                     <button class="nav-link active" id="details-tab" data-bs-toggle="tab"
                                         data-bs-target="#details" type="button" role="tab" aria-controls="details"
                                         aria-selected="true">Details</button>
+                                </li>
+
+                                <li class="nav-item">
+                                    <button class="nav-link" id="branding-tab" data-bs-toggle="tab"
+                                        data-bs-target="#applicationBranding" type="button" role="tab" aria-controls="applicationBranding"
+                                        aria-selected="false">Branding</button>
                                 </li>
 
                                 <li class="nav-item">
@@ -72,6 +79,9 @@
 
                 <div class="tab-content" id="myTabContent">
                     <!--<%include:/includes/applications/edit/inc.modal.editapplication_details.html%>-->
+                    <div class="tab-pane" id="applicationBranding" role="tabpanel" aria-labelledby="branding-tab">
+                        <!--<%include:/includes/applications/edit/inc.application.branding.html%>-->
+                    </div>
                     <!--<%include:/includes/applications/edit/inc.modal.editapplication_scopes.html%>-->
                     <!--<%include:/includes/applications/edit/inc.modal.editapplication_tokens.html%>-->
                     <!--<%include:/includes/applications/edit/inc.modal.editapplication_loginflow.html%>-->
@@ -95,6 +105,7 @@
 
         // Referencias a los botones de las pestañas
         const detailsTab = $('#details-tab');
+        const brandingTab = $('#branding-tab');
         const tokensTab = $('#tokens-tab');
         const loginflowTab = $('#loginflow-tab');
         const scopesTab = $('#scopes-tab');
@@ -104,7 +115,7 @@
         const advancedTab = $('#advanced-tab');
 
         // Todos los tabs
-        const allTabs = [detailsTab, tokensTab, loginflowTab, scopesTab, rolesTab, accountsTab, activitiesTab, advancedTab];
+        const allTabs = [detailsTab, brandingTab, tokensTab, loginflowTab, scopesTab, rolesTab, accountsTab, activitiesTab, advancedTab];
 
         // === STEP 1: RESET COMPLETO ===
         // Mostrar todos los tabs
@@ -122,7 +133,7 @@
 
         // === STEP 3: Aplicar restricciones ===
         if (isRestricted) {
-            // Ocultar todas menos activities
+            // Keep activities and branding available for the login portal.
             const hiddenTabs = [detailsTab, tokensTab, loginflowTab, scopesTab, rolesTab, accountsTab, advancedTab];
             hiddenTabs.forEach(tab => tab.parent().hide());
 
@@ -139,12 +150,19 @@
     }
 
     function populateApplication() {
+        const requestedApplication = currentApplication;
+        const readVersion = ++applicationReadVersion;
+        const brandingVersion = applicationBrandingEditor.getVersion();
         $.ajax({
             url: '/api/v1/getApplicationInfo',
             type: 'GET',
             contentType: 'application/json',
             data: JSON.stringify({ appName: currentApplication }),
             success: function (response) {
+                if (requestedApplication !== currentApplication || readVersion !== applicationReadVersion) {
+                    return;
+                }
+                applicationBrandingEditor.refresh(requestedApplication, response.branding || {}, brandingVersion);
                 populateApplicationTokensConfig(response["tokenConfig"]);
                 populateApplicationDetails(response["details"], response["applicationAttributes"]);
                 populateApplicationScopes(response["applicationAttributes"]["canAdminModifyApplicationSecurityContext"]);
@@ -158,12 +176,16 @@
     }
 
     function ajaxValidateAndPopulateApplication() {
+        const requestedApplication = currentApplication;
         $.ajax({
             url: '/api/v1/doesApplicationExist',
             type: 'GET',
             contentType: 'application/json',
             data: JSON.stringify({ appName: currentApplication }),
             success: function (response) {
+                if (requestedApplication !== currentApplication) {
+                    return;
+                }
                 $(`#editApplicationName`).text(currentApplication);
                 populateApplication(currentApplication);
             },
@@ -174,6 +196,8 @@
     function loadAndEditApplication(b64ApplicationName) {
         // Decode Base64 to plain text
         currentApplication = atob(b64ApplicationName);
+        applicationReadVersion++;
+        applicationBrandingEditor.load('', {});
 
         ajaxValidateAndPopulateApplication();
 

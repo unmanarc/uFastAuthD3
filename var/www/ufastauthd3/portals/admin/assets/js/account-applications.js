@@ -69,6 +69,7 @@ const accountApplicationsUI = (() => {
             button.setAttribute('aria-current', String(application.name === selectedName));
             button.setAttribute('aria-controls', 'accountApplicationDetail');
             item.querySelector('.account-application-item-name').textContent = application.name;
+            item.querySelector('.account-application-item-name').prepend(applicationBrandingUI.createIcon(application.icon), ' ');
             item.querySelector('.account-application-item-description').textContent = application.description || '';
             item.querySelector('.account-application-item-summary').textContent =
                 `${describeCount((application.usedRoles || []).length, 'role')} · ${describeCount((application.usableScopes || []).length, 'effective permission')}`;
@@ -190,6 +191,7 @@ const accountApplicationsUI = (() => {
         }
         detail.append(root.querySelector('#accountApplicationDetailTemplate').content.cloneNode(true));
         detail.querySelector('#accountApplicationName').textContent = application.name;
+        detail.querySelector('.account-application-icon').replaceChildren(applicationBrandingUI.createIcon(application.icon));
         detail.querySelector('#accountApplicationDescription').textContent = application.description || '';
         const roles = application.usedRoles || [];
         const directScopes = application.directScopes || [];

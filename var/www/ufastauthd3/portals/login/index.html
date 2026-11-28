@@ -16,6 +16,8 @@
 
     <!-- Include IAM credentials local helpers -->
     <script src="local/js/credentials.js"></script>
+    <script src="local/js/application-branding.js"></script>
+    <link href="local/css/application-branding.css" rel="stylesheet" type="text/css">
 
     <!-- Required libraries for OTP QR code generation -->
     <script src="assets/js/otplib.global.js"></script>
@@ -57,6 +59,9 @@
                                     <img src="local/images/logo-white-blue.png" alt="logo" class="logo">
                                 </div>
                                 <p class="login-card-header-text" id="version"></p>
+                                <div class="d-flex justify-content-center mb-2">
+                                    <img id="applicationLoginLogo" class="application-logo" alt="Application logo" hidden>
+                                </div>
                                 <div class="d-flex justify-content-center">
                                     <p id="appDescription" class="text-center"></p>
                                 </div>

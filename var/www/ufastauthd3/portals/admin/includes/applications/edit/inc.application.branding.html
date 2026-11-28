@@ -1,0 +1,35 @@
+<section id="applicationBrandingEditor" class="p-3" aria-labelledby="applicationBrandingTitle">
+    <h6 id="applicationBrandingTitle">Application images</h6>
+    <p class="text-body-secondary small">Upload PNG, JPEG or WebP images. AppSync can replace or remove them when the application starts.</p>
+    <fieldset disabled>
+        <legend class="visually-hidden">Application icon and logo</legend>
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label for="applicationIconFile" class="form-label fw-semibold">Application icon</label>
+                <div class="border rounded p-2 mb-2 text-center">
+                    <img data-preview="icon" class="application-image-preview" alt="Application icon preview" hidden>
+                    <span data-empty="icon" class="text-body-secondary">No icon — the default application symbol is used.</span>
+                </div>
+                <input type="file" id="applicationIconFile" data-file="icon" class="form-control" accept="image/png,image/jpeg,image/webp" aria-describedby="applicationIconHint">
+                <div id="applicationIconHint" class="form-text">Up to 64 KiB. A square image works best for application lists.</div>
+                <button type="button" data-remove="icon" class="btn btn-outline-danger btn-sm mt-2">Remove icon</button>
+            </div>
+            <div class="col-md-7">
+                <label for="applicationLogoFile" class="form-label fw-semibold">Application logo</label>
+                <div class="border rounded p-2 mb-2 text-center">
+                    <img data-preview="logo" class="application-image-preview" alt="Application logo preview" hidden>
+                    <span data-empty="logo" class="text-body-secondary">No application logo is shown on the login page.</span>
+                </div>
+                <input type="file" id="applicationLogoFile" data-file="logo" class="form-control" accept="image/png,image/jpeg,image/webp" aria-describedby="applicationLogoHint">
+                <div id="applicationLogoHint" class="form-text">Up to 256 KiB. Shown above the application name on the login page.</div>
+                <button type="button" data-remove="logo" class="btn btn-outline-danger btn-sm mt-2">Remove logo</button>
+            </div>
+        </div>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" data-discard class="btn btn-dark">Discard image changes</button>
+            <button type="button" data-save class="btn btn-primary">Save images</button>
+        </div>
+    </fieldset>
+    <p data-feedback class="small mt-2 mb-0" role="status" aria-live="polite"></p>
+</section>
+<script src="assets/js/application-branding-editor.js"></script>

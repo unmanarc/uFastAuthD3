@@ -99,6 +99,7 @@
       // 3. Safely populate text using .text() after insertion
       var $nameEl = $('#app-name-' + index);
       $nameEl.text(app.name);
+      $nameEl.prev('i').replaceWith(applicationBrandingUI.createIcon(app.icon));
 
       var desc = app.description || 'No description';
       var descTruncated = desc.length > 150 ? desc.substring(0, 150) + '...' : desc;
