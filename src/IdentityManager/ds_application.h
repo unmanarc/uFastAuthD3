@@ -48,6 +48,7 @@ struct AccountApplicationInfo
         return boost::json::object{
             {"name",           appName},
             {"description",    appDescription},
+            {"icon",           appIcon.empty() ? boost::json::value(nullptr) : boost::json::value(appIcon)},
             {"isAppAdmin",     isAppAdmin},
             {"enrollmentDate", static_cast<int64_t>(enrollmentDate)},
             {"defaultReturnURL", defaultReturnURL},
@@ -58,6 +59,7 @@ struct AccountApplicationInfo
     }
     std::string appName;
     std::string appDescription;
+    std::string appIcon; // Public raster data URL; logos are only returned by the branding API.
     std::set<std::string> roles;        // Roles del account en el app
     std::set<std::string> directScopes; // Scopes directos (de applicationAccounts)
     std::set<std::string> allScopes;    // Union: direct + roles' scopes

@@ -7,6 +7,7 @@
 
 #include <Mantids30/DataFormat/JSON/datatables.h>
 #include <Mantids30/Core/Memory/a_bool.h>
+#include <Mantids30/Core/Memory/a_bin.h>
 #include <Mantids30/Core/Memory/a_datetime.h>
 #include <Mantids30/Core/Memory/a_int32.h>
 #include <Mantids30/Core/Memory/a_string.h>
@@ -19,6 +20,61 @@ using namespace Mantids30::Core::Memory;
 using namespace Mantids30::DB::Common;
 using namespace Mantids30::Core::Helpers;
 using namespace Mantids30;
+
+std::optional<ApplicationBranding> IdentityManager_DB::Applications_DB::getApplicationBranding(std::string_view appName)
+{
+    std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
+    Abstract::BINARY icon, logo;
+    if (!_parent->m_sqlConnector->qSelectSingleRow("SELECT appIcon, appLogo FROM iam.applications WHERE appName=:appName;",
+                                                  {{":appName", MAKE_VAR(STRING, appName)}}, {&icon, &logo}))
+    {
+        return std::nullopt;
+    }
+    ApplicationBranding result;
+    result.icon = icon.isNull() ? "" : ApplicationBranding::imageDataURL(icon.toString());
+    result.logo = logo.isNull() ? "" : ApplicationBranding::imageDataURL(logo.toString());
+    return result;
+}
+
+bool IdentityManager_DB::Applications_DB::updateApplicationBranding(const ClientDetails &clientDetails, std::string_view performedBy,
+                                                                   std::string_view appName, const ApplicationBranding &branding)
+{
+    // Validate again at the storage boundary so internal callers cannot persist unsafe image URLs.
+    boost::json::object patch;
+    if (branding.icon.has_value())
+    {
+        patch["icon"] = branding.toJSON().at("icon");
+    }
+    if (branding.logo.has_value())
+    {
+        patch["logo"] = branding.toJSON().at("logo");
+    }
+    ApplicationBranding validated;
+    if (validated.fromJSON(patch).has_value())
+    {
+        return false;
+    }
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    // STRING parameters preserve byte lengths, including embedded NULs. Cast to BLOB at the SQL boundary.
+    const auto icon = branding.icon && !branding.icon->empty() ? Encoders::decodeFromBase64(branding.icon->substr(branding.icon->find(',') + 1)) : "";
+    const auto logo = branding.logo && !branding.logo->empty() ? Encoders::decodeFromBase64(branding.logo->substr(branding.logo->find(',') + 1)) : "";
+    if (!_parent->m_sqlConnector->qSelectSingleRow("SELECT 1 FROM iam.applications WHERE appName=:appName;", {{":appName", MAKE_VAR(STRING, appName)}}, {}))
+    {
+        return false;
+    }
+    // Empty images become SQL NULL; omitted fields never overwrite concurrent changes.
+    const bool result = _parent->m_sqlConnector->qExecuteEx(
+        "UPDATE iam.applications SET appIcon=CASE WHEN :hasIcon THEN CAST(NULLIF(:icon, '') AS BLOB) ELSE appIcon END, "
+        "appLogo=CASE WHEN :hasLogo THEN CAST(NULLIF(:logo, '') AS BLOB) ELSE appLogo END WHERE appName=:appName;",
+        {{":appName", MAKE_VAR(STRING, appName)}, {":hasIcon", MAKE_VAR(BOOL, branding.icon.has_value())},
+         {":hasLogo", MAKE_VAR(BOOL, branding.logo.has_value())}, {":icon", MAKE_VAR(STRING, icon)}, {":logo", MAKE_VAR(STRING, logo)}});
+    if (result && !patch.empty())
+    {
+        // Never put image payloads in security logs.
+        _parent->logSecurityEventOnApplications(appName, SecurityEventAction::UPDATE, "Updated application branding", performedBy, clientDetails);
+    }
+    return result;
+}
 
 bool IdentityManager_DB::Applications_DB::createApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view applicationDescription,
                                                             std::string_view appURL, std::string_view apiKey, std::string_view creatorAccountUUID, const ApplicationAttributes &appAttributes,
@@ -360,7 +416,7 @@ boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const
 
     // Build the SQL query with WHERE clause for DataTables search
     std::string sqlQueryStr = R"(
-        SELECT `appName`, `f_appCreatorAccountUUID`, `appDescription`,
+        SELECT `appName`, `f_appCreatorAccountUUID`, `appDescription`, `appIcon`,
             (SELECT COUNT(*) FROM iam.applicationAccounts WHERE `f_appName` = iam.applications.`appName`) AS `registeredAccounts`
         FROM iam.applications
         )";
@@ -374,11 +430,12 @@ boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const
 
     {
         Abstract::STRING appName, appCreatorAccountUUID, appDescription;
+        Abstract::BINARY appIcon;
         Abstract::INT32 registeredAccounts;
         std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelectWithFilters(sqlQueryStr,
                                                                                whereFilters,
                                                                                {{":SEARCHWORDS", MAKE_VAR(STRING, searchValue)}},
-                                                                               {&appName, &appCreatorAccountUUID, &appDescription, &registeredAccounts},
+                                                                               {&appName, &appCreatorAccountUUID, &appDescription, &appIcon, &registeredAccounts},
                                                                                orderByStatement, // Order by
                                                                                limit,            // LIMIT
                                                                                offset            // OFFSET
@@ -392,6 +449,7 @@ boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const
             boost::json::object row{
                 {"appName",              appName.toString()},
                 {"appDescription",       appDescription.toString()},
+                {"icon",                 appIcon.isNull() ? boost::json::value(nullptr) : boost::json::value(ApplicationBranding::imageDataURL(appIcon.toString()))},
                 {"registeredAccounts",   registeredAccounts.getValue()},
                 {"DT_RowData",           rowData},
             };
@@ -435,21 +493,23 @@ std::vector<AccountApplicationInfo> IdentityManager_DB::Applications_DB::listAcc
     // Query 1: Obtener apps basicas con JOIN
     {
         Abstract::STRING appName, appDescription;
+        Abstract::BINARY appIcon;
         Abstract::BOOL isAppAdmin;
         Abstract::DATETIME enrollmentDate;
 
-        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT a.`f_appName`, ap.`appDescription`, a.`isAppAdmin`, a.`enrollmentDate` "
+        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT a.`f_appName`, ap.`appDescription`, a.`isAppAdmin`, a.`enrollmentDate`, ap.`appIcon` "
                                                                     "FROM iam.applicationAccounts a "
                                                                     "JOIN iam.applications ap ON a.`f_appName` = ap.`appName` "
                                                                     "WHERE a.`f_accountUUID` = :accountUUID;",
                                                                     {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
-                                                                    {&appName, &appDescription, &isAppAdmin, &enrollmentDate});
+                                                                    {&appName, &appDescription, &isAppAdmin, &enrollmentDate, &appIcon});
 
         while (i && i->isSuccessful() && i->step())
         {
             AccountApplicationInfo info;
             info.appName = appName.getValue();
             info.appDescription = appDescription.getValue();
+            info.appIcon = appIcon.isNull() ? "" : ApplicationBranding::imageDataURL(appIcon.toString());
             info.isAppAdmin = isAppAdmin.getValue();
             info.enrollmentDate = enrollmentDate.getValue();
 

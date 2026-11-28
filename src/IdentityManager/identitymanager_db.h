@@ -349,6 +349,10 @@ public:
         bool updateApplicationAttributes(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, const ApplicationAttributes &appAttributes) override;
 
         std::string getApplicationDescription(std::string_view appName) override;
+        /** @brief Read image BLOBs as nullable public data URLs. */
+        std::optional<ApplicationBranding> getApplicationBranding(std::string_view appName) override;
+        /** @brief Store validated image patches in the existing application BLOB columns. */
+        bool updateApplicationBranding(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, const ApplicationBranding &branding) override;
         std::string getApplicationAPIKey(std::string_view appName) override;
         bool updateApplicationAPIKey(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view apiKey) override;
         bool updateApplicationDescription(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view applicationDescription) override;

@@ -11,6 +11,7 @@
 #include "credentialvalidator.h"
 #include "ds_account.h"
 #include "ds_application.h"
+#include "ds_applicationbranding.h"
 #include "ds_security_events.h"
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <ctime>
@@ -563,6 +564,10 @@ public:
         virtual bool updateApplicationAttributes(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, const ApplicationAttributes &appAttributes) = 0;
 
         virtual std::string getApplicationDescription(std::string_view appName) = 0;
+        /** @brief Retrieve nullable images without exposing private application settings. */
+        virtual std::optional<ApplicationBranding> getApplicationBranding(std::string_view appName) = 0;
+        /** @brief Atomically update supplied images and preserve omitted fields. */
+        virtual bool updateApplicationBranding(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, const ApplicationBranding &branding) = 0;
         virtual std::string getApplicationAPIKey(std::string_view appName) = 0;
         virtual bool updateApplicationDescription(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view applicationDescription) = 0;
         virtual bool updateApplicationAPIKey(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view apiKey) = 0;
