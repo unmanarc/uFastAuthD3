@@ -351,15 +351,21 @@ static void testApplicationBranding(Fixture &f)
     require(publicApp.at("branding").as_object().at("logo").as_string() == png, "Login lost logo");
     require(!publicApp.contains("applicationAttributes") && !publicApp.contains("apiKey"), "Branding exposed private settings");
 
-    // Reject invalid branding before the existing context synchronization can remove scopes.
+    // Image validation belongs only to the dedicated branding endpoint.
     f.exec("INSERT OR IGNORE INTO iam.applicationScopes(f_appName,scopeId) VALUES('A','KEEP')");
     input.as_object()["branding"] = boost::json::object{{"icon", "invalid"}};
-    require(AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Invalid context branding accepted");
+    require(AppSync_Endpoints::updateApplicationBranding(nullptr, request, f.client).hasError(), "Invalid branding accepted");
     require(f.sql.qSelectSingleRow("SELECT 1 FROM iam.applicationScopes WHERE f_appName='A' AND scopeId='KEEP';", {}, {}), "Rejected branding still changed scopes");
-    input.as_object()["branding"] = boost::json::object{{"icon", nullptr}};
-    require(!AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Context sync branding failed");
-    stored = f.identity->applications->getApplicationBranding("A");
-    require(stored->toJSON().at("icon").is_null() && stored->logo == png, "Context patch did not preserve omitted logo");
+    // Access control synchronization ignores image fields, including invalid values and removals.
+    input.as_object()["scopes"] = boost::json::array{boost::json::object{{"id", "KEEP"}, {"description", "Keep scope"}}};
+    for (const auto &icon : {boost::json::value("invalid"), boost::json::value(nullptr)})
+    {
+        input.as_object()["branding"] = boost::json::object{{"icon", icon}, {"logo", nullptr}};
+        require(!AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Access control sync processed branding");
+        stored = f.identity->applications->getApplicationBranding("A");
+        require(stored->icon == png && stored->logo == png, "Access control sync changed branding");
+        require(f.sql.qSelectSingleRow("SELECT 1 FROM iam.applicationScopes WHERE f_appName='A' AND scopeId='KEEP';", {}, {}), "Access control sync lost supplied scope");
+    }
     input.as_object().erase("branding");
     require(!AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Legacy sync failed");
     require(f.identity->applications->getApplicationBranding("A")->logo == png, "Legacy sync cleared manual logo");

@@ -47,16 +47,13 @@ private application settings. Directory and account lists return `icon` only.
 ## Synchronize at application startup
 
 After enabling the application's synchronization service, send its images at
-each startup using either AppSync endpoint:
+each startup using `POST /api/v1/updateApplicationBranding?APP=MY_APP`.
+This endpoint requires the application's own `APIKEY` in the JSON body. A
+mismatched key or disabled synchronization cannot update images.
 
-- `POST /api/v1/updateApplicationBranding?APP=MY_APP` updates images only.
-- `POST /api/v1/updateAccessControlContext?APP=MY_APP` accepts an optional
-  `branding` object alongside the existing `scopes`, `roles` and `activities`.
-  Continue sending the complete access control context to this endpoint.
-
-Both require the application's own `APIKEY` in the JSON body. A mismatched key or
-disabled synchronization cannot update images. Existing clients that omit
-`branding` preserve images uploaded manually.
+`updateAccessControlContext` synchronizes only scopes, roles and activities;
+it does not read or modify branding. Applications that do not call
+`updateApplicationBranding` preserve images uploaded manually.
 
 The existing Mantids30 generic synchronization helper can send branding without
 updating the client library. Call it during your application's initialization:

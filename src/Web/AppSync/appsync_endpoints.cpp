@@ -313,21 +313,6 @@ AppSync_Endpoints::APIReturn AppSync_Endpoints::updateAccessControlContext(void 
         return result;
     }
 
-    // Validate and store optional branding before changing the access control context.
-    const auto &brandingJSON = DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "branding");
-    if (request.inputJSON->is_object() && request.inputJSON->as_object().contains("branding"))
-    {
-        ApplicationBranding branding;
-        if (const auto error = branding.fromJSON(brandingJSON))
-        {
-            return {HTTP::Status::Code::S_400_BAD_REQUEST, error->error, error->message};
-        }
-        if (!Globals::getIdentityManager()->applications->updateApplicationBranding(authClientDetails, "00000000-0000-4000-8000-000000000001", appName, branding))
-        {
-            return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed to synchronize application branding."};
-        }
-    }
-
     // Scopes, Roles, and Activities...
     // ------------------------------------------------------
 
