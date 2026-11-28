@@ -359,6 +359,7 @@ APIReturn AdminPortal_Endpoints_Accounts::getAccountApplications(void *context, 
             {"name",             applicationName},
             // TODO: optimize:
             {"description",      Globals::getIdentityManager()->applications->getApplicationDescription(applicationName)},
+            {"icon",             Globals::getIdentityManager()->applications->getApplicationBranding(applicationName).value_or(ApplicationBranding{}).toJSON().at("icon")},
             {"usedRoles",        usedRoles},
             {"availableRoles",   availableRoles},
             {"directScopes",     directScopesOut},

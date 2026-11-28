@@ -29,6 +29,8 @@ public:
     //static APIReturn getApplicationJWTSigningKey(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn getApplicationJWTValidationKey(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn updateAccessControlContext(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Synchronize only branding, authenticated by the application API key. */
+    static APIReturn updateApplicationBranding(void *context, const RequestContext &request, ClientDetails &authClientDetails);
 
     /////////////////////////////////
     static void updateAppScopes(const std::string &appName, const std::string &ipAddress, const boost::json::array &proposedScopes);

@@ -21,6 +21,8 @@ protected:
     static APIReturn doesApplicationExist(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn getApplicationInfo(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn updateApplicationDetails(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Apply nullable image patches with the same permission as application details. */
+    static APIReturn updateApplicationBranding(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn updateApplicationAPIKey(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn updateAuthSettingsForApplication(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn updateApplicationLoginCallbackURI(void *context, const RequestContext &request, ClientDetails &authClientDetails);

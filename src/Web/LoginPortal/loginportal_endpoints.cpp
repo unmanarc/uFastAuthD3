@@ -88,6 +88,7 @@ LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::getApplicationLoginPubli
     boost::json::object app{
         {"name",        appName},
         {"description", Globals::getIdentityManager()->applications->getApplicationDescription(appName)},
+        {"branding",    Globals::getIdentityManager()->applications->getApplicationBranding(appName).value_or(ApplicationBranding{}).toJSON()},
         {"session",     session},
     };
 

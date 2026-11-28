@@ -27,6 +27,7 @@ void AdminPortal_Endpoints_Applications::addEndpoints_Applications(const std::sh
     endpoints->addEndpoint(HTTP::Method::GET, "doesApplicationExist", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_READ"}, nullptr, &doesApplicationExist);
     endpoints->addEndpoint(HTTP::Method::GET, "getApplicationInfo", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_READ"}, nullptr, &getApplicationInfo);
     endpoints->addEndpoint(HTTP::Method::PATCH, "updateApplicationDetails", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &updateApplicationDetails);
+    endpoints->addEndpoint(HTTP::Method::PATCH, "updateApplicationBranding", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &updateApplicationBranding);
     endpoints->addEndpoint(HTTP::Method::PATCH, "updateApplicationAPIKey", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &updateApplicationAPIKey);
     endpoints->addEndpoint(HTTP::Method::PATCH, "updateAuthSettingsForApplication", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &updateAuthSettingsForApplication);
     endpoints->addEndpoint(HTTP::Method::PATCH, "updateApplicationLoginCallbackURI", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &updateApplicationLoginCallbackURI);
@@ -210,6 +211,7 @@ APIReturn AdminPortal_Endpoints_Applications::getApplicationInfo(void *context, 
     }
 
     return boost::json::value{
+        {"branding",              Globals::getIdentityManager()->applications->getApplicationBranding(appName).value_or(ApplicationBranding{}).toJSON()},
         {"loginFlow",             getLoginFlowDetails(appName)},
         {"tokenConfig",           appWebLoginTokenConfig.toJSON()},
         {"applicationAttributes", attribs->toJSON()},
@@ -220,6 +222,29 @@ APIReturn AdminPortal_Endpoints_Applications::getApplicationInfo(void *context, 
             {"description", Globals::getIdentityManager()->applications->getApplicationDescription(appName)},
         }},
     };
+}
+
+APIReturn AdminPortal_Endpoints_Applications::updateApplicationBranding(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    const std::string appName(DataFormat::JSON::ASSTRING(*request.inputJSON, "appName", ""));
+    ApplicationBranding branding;
+    if (const auto error = branding.fromJSON(DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "branding")))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, error->error, error->message};
+    }
+    if (appName.empty())
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_request", "Application name is required."};
+    }
+    if (!Globals::getIdentityManager()->applications->doesApplicationExist(appName))
+    {
+        return {HTTP::Status::Code::S_404_NOT_FOUND, "not_found", "Application does not exist."};
+    }
+    if (!Globals::getIdentityManager()->applications->updateApplicationBranding(authClientDetails, request.jwtToken->getSubject(), appName, branding))
+    {
+        return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed to update application branding."};
+    }
+    return Globals::getIdentityManager()->applications->getApplicationBranding(appName).value_or(ApplicationBranding{}).toJSON();
 }
 
 APIReturn AdminPortal_Endpoints_Applications::updateApplicationDetails(void *context, const RequestContext &request, ClientDetails &authClientDetails)

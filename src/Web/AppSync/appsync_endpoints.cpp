@@ -38,6 +38,7 @@ void AppSync_Endpoints::addAPIEndpoints(const std::shared_ptr<Endpoints> &endpoi
     endpoints->addEndpoint(HTTP::Method::POST, "getApplicationJWTConfig", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTConfig);
     endpoints->addEndpoint(HTTP::Method::POST, "getApplicationJWTValidationKey", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTValidationKey);
     endpoints->addEndpoint(HTTP::Method::POST, "updateAccessControlContext", SecurityRequirements::NONE, {}, nullptr, &updateAccessControlContext);
+    endpoints->addEndpoint(HTTP::Method::POST, "updateApplicationBranding", SecurityRequirements::NONE, {}, nullptr, &updateApplicationBranding);
     //    endpoints->addEndpoint(HTTP::Method::POST, "getApplicationJWTSigningKey", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTSigningKey);
 }
 
@@ -312,6 +313,21 @@ AppSync_Endpoints::APIReturn AppSync_Endpoints::updateAccessControlContext(void 
         return result;
     }
 
+    // Validate and store optional branding before changing the access control context.
+    const auto &brandingJSON = DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "branding");
+    if (request.inputJSON->is_object() && request.inputJSON->as_object().contains("branding"))
+    {
+        ApplicationBranding branding;
+        if (const auto error = branding.fromJSON(brandingJSON))
+        {
+            return {HTTP::Status::Code::S_400_BAD_REQUEST, error->error, error->message};
+        }
+        if (!Globals::getIdentityManager()->applications->updateApplicationBranding(authClientDetails, "00000000-0000-4000-8000-000000000001", appName, branding))
+        {
+            return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed to synchronize application branding."};
+        }
+    }
+
     // Scopes, Roles, and Activities...
     // ------------------------------------------------------
 
@@ -320,6 +336,27 @@ AppSync_Endpoints::APIReturn AppSync_Endpoints::updateAccessControlContext(void 
     updateAppActivities(appName, authClientDetails.ipAddress, DataFormat::JSON::ASARRAY_OR_EMPTY(*request.inputJSON, "activities"));
 
     return {}; // Success
+}
+
+AppSync_Endpoints::APIReturn AppSync_Endpoints::updateApplicationBranding(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    std::string appName;
+    std::optional<IdentityManager::Applications::ApplicationAttributes> attribs;
+    const auto result = validateAndFetchApplicationAttributes(request, authClientDetails, appName, attribs);
+    if (result.getHTTPResponseCode() != HTTP::Status::Code::S_200_OK)
+    {
+        return result;
+    }
+    ApplicationBranding branding;
+    if (const auto error = branding.fromJSON(DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "branding")))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, error->error, error->message};
+    }
+    if (!Globals::getIdentityManager()->applications->updateApplicationBranding(authClientDetails, "00000000-0000-4000-8000-000000000001", appName, branding))
+    {
+        return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed to synchronize application branding."};
+    }
+    return {};
 }
 
 AppSync_Endpoints::APIReturn AppSync_Endpoints::getApplicationAccountsList(void *context, const RequestContext &request, ClientDetails &authClientDetails)
