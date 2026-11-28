@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=@CMAKE_INSTALL_FULL_LIBDIR@
+includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+
+Name: uFastAuthD3_APISync
+Description: uFastAuthD3 application synchronization client with branding and JWT support
+Version: @PROJECT_VERSION@
+Requires: @APISYNC_PC_REQUIRES@
+Libs: -L${libdir} -luFastAuthD3_APISync -lboost_json
+Cflags: -I${includedir}

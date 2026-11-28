@@ -55,11 +55,11 @@ mismatched key or disabled synchronization cannot update images.
 it does not read or modify branding. Applications that do not call
 `updateApplicationBranding` preserve images uploaded manually.
 
-The existing Mantids30 generic synchronization helper can send branding without
-updating the client library. Call it during your application's initialization:
+Install `uFastAuthD3-apisync-devel` and link against the `uFastAuthD3_APISync`
+pkg-config module. Call the dedicated helper during application initialization:
 
 ```cpp
-#include <Mantids30/Client/APISync/apisync.h>
+#include <uFastAuthD3/APISync/apisync.h>
 #include <Mantids30/Core/Helpers/encoders.h>
 
 // Read the icon/logo files as binary strings using your application's file loader.
@@ -69,10 +69,12 @@ const boost::json::object branding{
     {"logo", "data:image/png;base64," +
         Mantids30::Core::Helpers::Encoders::encodeToBase64(logoBytes)}
 };
-const auto result = Mantids30::Client::APISync::performAPISynchronizationRequest(
-    log, &syncParameters, "updateApplicationBranding",
-    boost::json::object{{"branding", branding}}, appName, apiKey);
-// Handle synchronization failure using your application's startup error policy.
+const auto result = uFastAuthD3::APISync::updateApplicationBranding(
+    log, &syncParameters, appName, apiKey, branding);
+if (result.is_null())
+{
+    // Apply the application's startup failure policy.
+}
 ```
 
 Use the matching MIME type for JPEG/WebP files. To clear a logo on every startup,

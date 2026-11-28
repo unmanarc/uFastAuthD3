@@ -1,138 +1,109 @@
-%define name uFastAuthD
-%define version 1.2.0
-%define build_timestamp %{lua: print(os.date("%Y%m%d"))}
+%global name uFastAuthD3
+%global version 3.0.0
+%global build_timestamp %{lua: print(os.date("%Y%m%d"))}
 
 Name:           %{name}
 Version:        %{version}
 Release:        %{build_timestamp}.git%{?dist}
-Summary:        Unmanarc Fast Authentication Daemon
+Summary:        Unmanarc Fast Authentication Daemon 3
 License:        SSPLv1
-URL:            https://github.com/unmanarc/uFastAuthD
-Source0:        https://github.com/unmanarc/uFastAuthD/archive/main.tar.gz#/%{name}-%{version}-%{build_timestamp}.tar.gz
-Group:          Applications/Internet
+URL:            https://github.com/unmanarc/uFastAuthD3
+Source0:        %{url}/archive/main.tar.gz#/%{name}-%{version}-%{build_timestamp}.tar.gz
 
-%define cmake cmake
-
-%if 0%{?rhel} == 6
-%define cmake cmake3
-%endif
-
-%if 0%{?rhel} == 7
-%define cmake cmake3
-%endif
-
-%if 0%{?rhel} == 8
-%define debug_package %{nil}
-%endif
-
-%if 0%{?rhel} == 9
-%define debug_package %{nil}
-%endif
-
-%if 0%{?fedora} >= 33
-%define debug_package %{nil}
-%endif
-
-BuildRequires: libMantids-devel >= 2.8.0
-BuildRequires: %{cmake} systemd libMantids-sqlite zlib-devel boost-devel gcc-c++ sqlite-devel
-%if 0%{?rhel} == 7
-BuildRequires:  openssl11-devel
-%else
+BuildRequires:  cmake >= 3.15
+BuildRequires:  gcc-c++ >= 8
+BuildRequires:  pkgconfig
+BuildRequires:  systemd-rpm-macros
+BuildRequires:  libMantids30-devel >= 3.0.0
+BuildRequires:  libMantids30-sqlite >= 3.0.0
+BuildRequires:  sqlite-devel
 BuildRequires:  openssl-devel
+BuildRequires:  boost-devel
+%if 0%{?rhel} == 8
+BuildRequires:  boost1.78-devel
 %endif
-
-
-Requires: libMantids >= 2.8.0
-Requires: libMantids-sqlite zlib boost-regex sqlite
-
-%if 0%{?rhel} == 7
-Requires:       openssl11
-%else
-Requires:       openssl
+%if 0%{?fedora}
+BuildRequires:  boost-json-devel
 %endif
-
+Requires:       libMantids30 >= 3.0.0
+Requires:       libMantids30-sqlite >= 3.0.0
+%{?systemd_requires}
 
 %description
-This package contains a server that provides a directory/authorization implementation for managing users for your libMantids applications.
+Authentication and authorization server for applications using libMantids30.
+
+%package apisync
+Summary:        uFastAuthD3 application synchronization client library
+Requires:       libMantids30 >= 3.0.0
+
+%description apisync
+Shared C++17 client for synchronizing application scopes, roles, activities,
+icons and logos, and retrieving JWT configuration and validation keys. Includes
+a JWT configuration overlay selecting local keys or APISync validation.
+This package can be installed without the authentication daemon.
+
+%package apisync-devel
+Summary:        Development files for the uFastAuthD3 synchronization client
+Requires:       %{name}-apisync%{?_isa} = %{version}-%{release}
+Requires:       libMantids30-devel >= 3.0.0
+Requires:       boost-devel
+%if 0%{?rhel} == 8
+Requires:       boost1.78-devel
+%endif
+%if 0%{?fedora}
+Requires:       boost-json-devel
+%endif
+
+%description apisync-devel
+Public headers, linker symlink and pkg-config metadata for building applications
+with the uFastAuthD3 APISync client library.
 
 %prep
 %autosetup -n %{name}-main
 
 %build
-%if 0%{?rhel} == 7
-%{cmake} -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH=/usr -DCMAKE_BUILD_TYPE=MinSizeRel -DSSLRHEL7=ON
-%else
-%{cmake} -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH=/usr -DCMAKE_BUILD_TYPE=MinSizeRel
-%endif
-
-make %{?_smp_mflags}
-
-%clean
-rm -rf $RPM_BUILD_ROOT
+cmake -S . -B build \
+    -DCMAKE_INSTALL_PREFIX:PATH=%{_prefix} \
+    -DCMAKE_INSTALL_LIBDIR:PATH=%{_libdir} \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --parallel %{?_smp_build_ncpus}
 
 %install
-rm -rf $RPM_BUILD_ROOT
-
-%if 0%{?fedora} >= 33
-ln -s . %{_host}
-%endif
-
-%if 0%{?rhel} >= 9
-ln -s . %{_host}
-ln -s . redhat-linux-build
-%endif
-
-%if 0%{?fedora} == 35
-ln -s . redhat-linux-build
-%endif
-
-%if "%{_host}" == "powerpc64le-redhat-linux-gnu"
-ln -s . ppc64le-redhat-linux-gnu
-%endif
-
-%if "%{_host}" == "s390x-ibm-linux-gnu"
-ln -s . s390x-redhat-linux-gnu
-%endif
-
-%if "%{cmake}" == "cmake3"
-%cmake3_install
-%else
-%cmake_install
-%endif
-
-mkdir -vp $RPM_BUILD_ROOT/var/lib/ufastauthd
-chmod 700 $RPM_BUILD_ROOT/var/lib/ufastauthd
-
-mkdir -vp $RPM_BUILD_ROOT/var/www
-cp -a var/www/ufastauthd $RPM_BUILD_ROOT/var/www
-
-mkdir -vp $RPM_BUILD_ROOT/etc
-cp -a etc/ufastauthd $RPM_BUILD_ROOT/etc/
-chmod 600 $RPM_BUILD_ROOT/etc/ufastauthd/snakeoil.key
-chmod 600 $RPM_BUILD_ROOT/etc/ufastauthd/config.ini
-
-mkdir -vp $RPM_BUILD_ROOT/usr/lib/systemd/system
-cp usr/lib/systemd/system/ufastauthd.service $RPM_BUILD_ROOT/usr/lib/systemd/system/%{name}.service
-chmod 644 $RPM_BUILD_ROOT/usr/lib/systemd/system/%{name}.service
+DESTDIR=%{buildroot} cmake --install build
+install -d -m 0700 %{buildroot}%{_localstatedir}/lib/ufastauthd3
+install -d %{buildroot}%{_localstatedir}/www %{buildroot}%{_sysconfdir}/ufastauthd3
+cp -a var/www/ufastauthd3 %{buildroot}%{_localstatedir}/www/
+# Do not distribute developer JWT keys or private TLS material.
+install -m 0600 etc/ufastauthd3/*.conf %{buildroot}%{_sysconfdir}/ufastauthd3/
+install -D -m 0644 usr/lib/systemd/system/ufastauthd3.service \
+    %{buildroot}%{_unitdir}/ufastauthd3.service
 
 %files
-%doc
-%{_bindir}/uFastAuthD
-%config(noreplace) /etc/ufastauthd/ca.crt
-%config(noreplace) /etc/ufastauthd/snakeoil.crt
-%config(noreplace) /etc/ufastauthd/snakeoil.key
-%config(noreplace) /etc/ufastauthd/config.ini
-/var/www/ufastauthd/*
-%dir /var/lib/ufastauthd
-/usr/lib/systemd/system/%{name}.service
+%license LICENSE
+%{_bindir}/uFastAuthD3
+%dir %{_sysconfdir}/ufastauthd3
+%config(noreplace) %{_sysconfdir}/ufastauthd3/*.conf
+%{_localstatedir}/www/ufastauthd3
+%dir %{_localstatedir}/lib/ufastauthd3
+%{_unitdir}/ufastauthd3.service
+
+%files apisync
+%license LICENSE
+%{_libdir}/libuFastAuthD3_APISync.so.3*
+
+%files apisync-devel
+%doc docs/APPLICATION-BRANDING.md docs/APISYNC.md
+%{_includedir}/uFastAuthD3
+%{_libdir}/libuFastAuthD3_APISync.so
+%{_libdir}/pkgconfig/uFastAuthD3_APISync.pc
 
 %post
-%systemd_post %{name}.service
+%systemd_post ufastauthd3.service
 
 %preun
-%systemd_preun %{name}.service
+%systemd_preun ufastauthd3.service
 
 %postun
-%systemd_postun_with_restart %{name}.service
+%systemd_postun_with_restart ufastauthd3.service
 
 %changelog

@@ -1,5 +1,4 @@
 cmake_minimum_required(VERSION 3.12)
-include(GNUInstallDirs)
 
 set(APP_NAME "uFastAuthD3")
 set(SVERSION 3.0.0)
@@ -7,10 +6,22 @@ set(SVERSION 3.0.0)
 project(${APP_NAME})
 project(${PROJECT_NAME} VERSION ${SVERSION} DESCRIPTION "Unmanarc's Fast Authentication Daemon 3")
 
+include(GNUInstallDirs)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(UFASTAUTHD3_BUILD_SERVER "Build the authentication daemon" ON)
+option(UFASTAUTHD3_BUILD_TESTS "Build security and APISync regression tests" OFF)
+if(UFASTAUTHD3_BUILD_TESTS)
+    enable_testing()
+endif()
+add_subdirectory(libraries/APISync)
+
+if(NOT UFASTAUTHD3_BUILD_SERVER)
+    return()
+endif()
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wconversion -Wreturn-type")
 
 configure_file(src/config.h.in ${${APP_NAME}_SOURCE_DIR}/src/config.h)
@@ -96,7 +107,6 @@ set(Mantids30_LIBRARIES
     Mantids30_ConfigBuilder_Runtime_Logs
     Mantids30_ConfigBuilder_Server_WebRESTFul
     Mantids30_ConfigBuilder_DataFormat_JWT
-    Mantids30_Client_APISync
 )
 
 #set(ENV{PKG_CONFIG_PATH} "mydevelpath/ROOT/share/pkgconfig:$ENV{PKG_CONFIG_PATH}")
@@ -118,7 +128,6 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 # This will ensure that any file including headers like #include "IdentityManager/identitymanager.h"
 # will find them relative to the src/ directory, no matter where the cpp file is located.
 
-option(UFASTAUTHD3_BUILD_TESTS "Build isolated security regression tests" OFF)
 if (UFASTAUTHD3_BUILD_TESTS)
     enable_testing()
     set(REGRESSION_SOURCES ${EDV_SOURCE_FILES} ${EDV_SOURCE_FILES2})
