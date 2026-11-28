@@ -1,11 +1,14 @@
 #include "IdentityManager/identitymanager_db.h"
 #include "Web/LoginPortal/loginportal_endpoints.h"
 #include "Web/SessionAuthHandler/websessionauthhandler_endpoints.h"
+#include "Web/AppSync/appsync_endpoints.h"
+#include "Web/AdminPortal/adminportal_endpoints_applications.h"
 #include "globals.h"
 
 #include <Mantids30/DB/SQLite3/sqlconnector_sqlite3.h>
 #include <Mantids30/Core/Memory/a_datetime.h>
 #include <iostream>
+#include <algorithm>
 #include <stdexcept>
 
 using namespace Mantids30;
@@ -263,6 +266,115 @@ static void testEmbeddedLogin(Fixture &f)
     require(WebSessionAuthHandler_Endpoints::callback(nullptr, request, f.client).hasError(), "Callback accepted missing validator");
 }
 
+/** @brief Expose application endpoints for isolated API contract checks. */
+struct ApplicationEndpoints : AdminPortal_Endpoints_Applications
+{
+    using AdminPortal_Endpoints_Applications::updateApplicationBranding;
+    using AdminPortal_Endpoints_Applications::getApplicationInfo;
+    using AdminPortal_Endpoints_Applications::addEndpoints_Applications;
+};
+
+/** @brief Exercise nullable images through storage, admin, public login and authenticated AppSync. */
+static void testApplicationBranding(Fixture &f)
+{
+    const std::string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=";
+    ApplicationBranding images;
+    require(!images.fromJSON(boost::json::object{{"icon", png}, {"logo", png}}), "Valid images rejected");
+    require(f.identity->applications->updateApplicationBranding(f.client, "user-uuid", "A", images), "Store branding");
+    auto stored = f.identity->applications->getApplicationBranding("A");
+    require(stored && stored->icon == png && stored->logo == png, "Binary image round trip");
+    require(f.identity->applications->getApplicationBranding("B")->toJSON().at("icon").is_null(), "Branding crossed application boundary");
+    require(!f.identity->applications->getApplicationBranding("missing"), "Missing application found");
+    require(f.sql.qSelectSingleRow("SELECT 1 FROM iam.applications WHERE appName='A' AND typeof(appIcon)='blob' AND typeof(appLogo)='blob';", {}, {}), "Images are not stored as binary BLOBs");
+
+    const auto accountApps = f.identity->applications->listAccountApplicationsFullInfo("user-uuid");
+    require(std::any_of(accountApps.begin(), accountApps.end(), [&](const auto &app) { return app.appName == "A" && app.appIcon == png; }), "Account list lost icon");
+    const auto directory = f.identity->applications->searchApplications(boost::json::object{{"start", 0}, {"length", 10}});
+    const auto &rows = directory.as_object().at("data").as_array();
+    require(std::any_of(rows.begin(), rows.end(), [&](const auto &row) {
+        return DataFormat::JSON::ASSTRING(row, "appName", "") == "A" && DataFormat::JSON::ASSTRING(row, "icon", "") == png;
+    }), "Application directory lost icon");
+
+    // Malformed requests must not partially replace either image.
+    for (const boost::json::value bad : {
+             boost::json::value(nullptr), boost::json::value("image"),
+             boost::json::value(boost::json::object{{"icon", true}}),
+             boost::json::value(boost::json::object{{"icon", "https://example.org/icon.png"}}),
+             boost::json::value(boost::json::object{{"icon", "data:image/svg+xml;base64,PHN2Zz4="}}),
+             boost::json::value(boost::json::object{{"icon", "data:image/jpeg;base64," + png.substr(png.find(',') + 1)}}),
+             boost::json::value(boost::json::object{{"icon", png + "garbage"}}),
+             boost::json::value(boost::json::object{{"logo", std::string(ApplicationBranding::MAX_LOGO_BYTES * 2, 'A')}}),
+             boost::json::value(boost::json::object{{"unknown", nullptr}})})
+    {
+        require(images.fromJSON(bad).has_value(), "Unsafe image accepted");
+    }
+
+    HTTPv1_Base::Request http;
+    http.requestLine.setRequestURI("/api/v1/updateApplicationBranding?APP=A");
+    require(http.requestLine.urlVars()->fromJSON(boost::json::object{{"APP", "A"}}), "Set AppSync query variables");
+    http.headers.add("x-api-key", "A");
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    boost::json::value input = boost::json::object{{"appName", "A"}, {"APIKEY", "B"}, {"branding", boost::json::object{{"logo", nullptr}}}};
+    RequestContext request;
+    request.clientRequest = &http;
+    request.inputJSON = &input;
+    request.jwtToken = &actor;
+    require(AppSync_Endpoints::updateApplicationBranding(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED, "AppSync accepted another application's key");
+    require(f.identity->applications->getApplicationBranding("A")->logo == png, "Unauthorized sync changed image");
+    input.as_object()["APIKEY"] = "A";
+    require(!AppSync_Endpoints::updateApplicationBranding(nullptr, request, f.client).hasError(), "Authorized sync failed");
+    stored = f.identity->applications->getApplicationBranding("A");
+    require(stored->icon == png && stored->toJSON().at("logo").is_null(), "Null failed to remove only the logo");
+    require(f.sql.qSelectSingleRow("SELECT 1 FROM iam.applications WHERE appName='A' AND appLogo IS NULL;", {}, {}), "Removed logo is not SQL NULL");
+
+    input.as_object()["branding"] = boost::json::object{{"logo", png}};
+    auto adminEndpoints = std::make_shared<Endpoints>();
+    ApplicationEndpoints::addEndpoints_Applications(adminEndpoints);
+    auto adminRequest = request;
+    adminRequest.explicitInputJSON = &input;
+    APIReturn adminResponse;
+    require(adminEndpoints->handleEndpoint(Method::PATCH, "updateApplicationBranding", adminRequest, {"APP_MODIFY"}, false, {}, &adminResponse)
+                == Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Anonymous admin image write accepted");
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    require(adminEndpoints->handleEndpoint(Method::PATCH, "updateApplicationBranding", adminRequest, {}, false, authenticated, &adminResponse)
+                == Endpoints::HandleResult::INVALID_SCOPE, "Image write accepted without APP_MODIFY");
+    require(adminEndpoints->handleEndpoint(Method::PATCH, "updateApplicationBranding", adminRequest, {"APP_MODIFY"}, false, authenticated, &adminResponse)
+                == Endpoints::HandleResult::SUCCESS && !adminResponse.hasError(), "Manual upload failed");
+    auto info = ApplicationEndpoints::getApplicationInfo(nullptr, request, f.client);
+    require(DataFormat::JSON::MEMBER_OR_NULL(*info.responseJSON(), "branding").as_object().at("logo").as_string() == png, "Editor cannot retrieve uploaded logo");
+    auto publicRequest = request;
+    APIReturn publicData;
+    require(f.endpoints->handleEndpoint(Method::GET, "getApplicationLoginPublicData", publicRequest, {}, false, {}, &publicData) == Endpoints::HandleResult::SUCCESS, "Dispatch public branding");
+    const auto &publicApp = publicData.responseJSON()->as_object().at("app").as_object();
+    require(publicApp.at("branding").as_object().at("logo").as_string() == png, "Login lost logo");
+    require(!publicApp.contains("applicationAttributes") && !publicApp.contains("apiKey"), "Branding exposed private settings");
+
+    // Reject invalid branding before the existing context synchronization can remove scopes.
+    f.exec("INSERT OR IGNORE INTO iam.applicationScopes(f_appName,scopeId) VALUES('A','KEEP')");
+    input.as_object()["branding"] = boost::json::object{{"icon", "invalid"}};
+    require(AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Invalid context branding accepted");
+    require(f.sql.qSelectSingleRow("SELECT 1 FROM iam.applicationScopes WHERE f_appName='A' AND scopeId='KEEP';", {}, {}), "Rejected branding still changed scopes");
+    input.as_object()["branding"] = boost::json::object{{"icon", nullptr}};
+    require(!AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Context sync branding failed");
+    stored = f.identity->applications->getApplicationBranding("A");
+    require(stored->toJSON().at("icon").is_null() && stored->logo == png, "Context patch did not preserve omitted logo");
+    input.as_object().erase("branding");
+    require(!AppSync_Endpoints::updateAccessControlContext(nullptr, request, f.client).hasError(), "Legacy sync failed");
+    require(f.identity->applications->getApplicationBranding("A")->logo == png, "Legacy sync cleared manual logo");
+
+    auto attributes = *f.identity->applications->getApplicationAttributes("A");
+    attributes.appSyncEnabled = false;
+    require(f.identity->applications->updateApplicationAttributes(f.client, "user-uuid", "A", attributes), "Disable sync");
+    input.as_object()["branding"] = boost::json::object{{"logo", nullptr}};
+    require(AppSync_Endpoints::updateApplicationBranding(nullptr, request, f.client).hasError(), "Disabled sync accepted branding");
+    require(!ApplicationEndpoints::updateApplicationBranding(nullptr, request, f.client).hasError(), "Manual removal requires sync");
+    require(f.identity->applications->getApplicationBranding("A")->toJSON().at("logo").is_null(), "Manual removal failed");
+    attributes.appSyncEnabled = true;
+    require(f.identity->applications->updateApplicationAttributes(f.client, "user-uuid", "A", attributes), "Restore sync");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -273,6 +385,7 @@ int main()
         testAccountsAndAuthentication(*fixture);
         testEmbeddedLogin(*fixture);
         testSessions(*fixture);
+        testApplicationBranding(*fixture);
         std::cout << "Security regression tests passed\n";
         return 0;
     }

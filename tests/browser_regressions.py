@@ -49,6 +49,8 @@ def main():
         }, abort: function () {}};
     });
     </script>'''.replace("RESPONSE", json.dumps(response))
+    branding = root / "var/www/ufastauthd3/global/local/js/application-branding.js"
+    html += '<script src="' + branding.as_uri() + '"></script>'
     html += "<script>" + scripts + "</script>"
     html += '''<script>
     setTimeout(function () {
