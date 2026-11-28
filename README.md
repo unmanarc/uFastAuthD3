@@ -108,6 +108,8 @@ uFastAuthD3 uses a modular configuration system with the main configuration file
 
 For detailed information on the web portals (Admin, Login, User) and shared resources, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) under the "Website Structure" section.
 
+For application image uploads and startup synchronization, see [Application icons and logos](docs/APPLICATION-BRANDING.md).
+
 ---
 
 ## 🔐 Security

@@ -147,7 +147,8 @@ All API endpoints are prefixed with `/api/v1/`. The following tables list each s
 | `POST` | `/api/v1/getApplicationAccountsList` | Get list of accounts for an application | API Key |
 | `POST` | `/api/v1/getApplicationJWTConfig` | Get JWT configuration for an application | API Key |
 | `POST` | `/api/v1/getApplicationJWTValidationKey` | Get JWT validation key for an application | API Key |
-| `POST` | `/api/v1/updateAccessControlContext` | Sync scopes, roles, activities for an application | API Key |
+| `POST` | `/api/v1/updateAccessControlContext` | Sync scopes, roles, activities and optional branding for an application | API Key |
+| `POST` | `/api/v1/updateApplicationBranding` | Sync nullable application icon and logo | API Key |
 
 > **Note:** AppSync endpoints require the `x-api-key` header or `APIKEY` field in the JSON body for authentication. The application name is passed as a URL variable (`?APP=<name>`).
 
