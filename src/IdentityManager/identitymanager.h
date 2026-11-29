@@ -54,6 +54,9 @@ public:
     IdentityManager() = default;
     virtual ~IdentityManager();
 
+    /** @brief Read aggregate administration metrics; nullopt indicates a storage failure. */
+    virtual std::optional<boost::json::object> getAdminDashboard() = 0;
+
     [[nodiscard]] bool isAccountActiveAndValidForApp(std::string_view accountUUID, std::string_view appName, AuthenticationResult &reason, bool checkValidAppAccount) const;
 
     class Accounts

@@ -11,6 +11,9 @@ public:
     IdentityManager_DB(Mantids30::DB::Common::SQLConnector *_SQLDirConnection);
     bool initializeDatabase() override;
 
+    /** @brief Collect dashboard counts at one timestamp without exposing credentials or tokens. */
+    std::optional<boost::json::object> getAdminDashboard() override;
+
     void logSecurityEventOnAccounts(std::string_view accountUUID, SecurityEventAction eventAction, std::string_view description, std::string_view performedBy, const ClientDetails &clientDetails);
     void logSecurityEventOnAccountDetailFields(std::string_view fieldName, SecurityEventAction eventAction, std::string_view eventDescription, std::string_view performedBy,
                                                const ClientDetails &clientDetails);

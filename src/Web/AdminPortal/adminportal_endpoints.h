@@ -28,12 +28,16 @@ public:
     using Endpoints = Mantids30::Server::WebRESTFul::RESTful::Endpoints;
     using APIReturn = Mantids30::Protocol::HTTP::APIReturn;
     using RequestContext = Mantids30::Server::WebRESTFul::RESTful::RequestContext;
+    using ClientDetails = Mantids30::Server::WebRESTFul::Sessions::ClientDetails;
 
     /**
     * @brief Adds the available login authentication methods as server functions.
     * @param methods The Endpoints to which the authentication methods will be added.
     */
     static void addEndpoints(const std::shared_ptr<Endpoints> &endpoints);
+
+    /** @brief Return aggregate account, session, activity and security statistics. */
+    static APIReturn getDashboard(void *context, const RequestContext &request, ClientDetails &authClientDetails);
 
     // Helpers:
     static boost::json::array scopeListtoJSON(const std::set<ApplicationScope> &scopes);
