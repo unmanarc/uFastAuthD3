@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="h-100" data-bs-theme="auto">
+<html lang="en" class="h-100" data-bs-theme="light">
 
 <head>
     <meta charset="UTF-8">
@@ -9,7 +9,6 @@
     <link rel="stylesheet" href="assets/css/bootstrap.min.css" type="text/css">
     <script src="assets/js/jquery.min.js" type="text/javascript"></script>
 
-    <link rel="stylesheet" href="assets/css/login.css" type="text/css">
 
     <!-- Include jsSHA library -->
     <script src="assets/js/sha.js"></script>
@@ -28,6 +27,8 @@
     <link rel="stylesheet" href="assets/css/solid.min.css">
 
     <link rel="stylesheet" href="local/css/colors.css">
+    <link rel="stylesheet" href="local/css/interface.css">
+    <link rel="stylesheet" href="assets/css/login.css" type="text/css">
     
     <script>
         //<%jfunc/ufad3_loginMode:GET/v1/getApplicationLoginPublicData({})%>//
@@ -46,43 +47,59 @@
     <script src="assets/js/login-events.js" type="text/javascript"></script>
 </head>
 
-<body class="d-flex flex-column h-100">
-    <!-- Added an outer container with flex to vertically center -->
-    <div class="d-flex align-items-center justify-content-center vh-100">
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="col-md-4 col-12 mobile-fullscreen-card">
-                    <div class="card shadow-sm">
+<body class="login-page">
+    <main class="login-layout">
+        <aside class="login-introduction" aria-label="About uFastAuthD3">
+            <a class="login-wordmark" href="https://github.com/unmanarc/uFastAuthD3" aria-label="uFastAuthD3 project on GitHub">
+                <img src="local/images/logo-transparent.png" alt="uFastAuthD3">
+            </a>
+            <div class="login-introduction-content">
+                <span class="login-security-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
+                <p class="login-eyebrow">Identity &amp; access management</p>
+                <h2>One identity.<br>A secure connection.</h2>
+                <p>Access your applications and manage your account with uFastAuthD3.</p>
+                <div class="login-feature"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i><span>Authentication built around you</span></div>
+                <div class="login-feature"><i class="fa-solid fa-key" aria-hidden="true"></i><span>Your applications, in one place</span></div>
+            </div>
+            <p class="login-introduction-footer">uFastAuthD3 Authentication Server</p>
+        </aside>
+        <div class="login-form-panel">
+            <div class="login-form-container">
+                <div class="login-card-wrapper">
+                    <div class="card login-card">
                         <div class="card-body">
                             <div class="brand-wrapper">
-                                <div class="d-flex justify-content-center">
-                                    <img src="local/images/logo-white-blue.png" alt="logo" class="logo">
+                                <div class="login-mobile-brand">
+                                    <img src="local/images/logo-white-blue.png" alt="uFastAuthD3" class="logo">
                                 </div>
-                                <p class="login-card-header-text" id="version"></p>
+                                <p class="login-eyebrow">Welcome to uFastAuthD3</p>
+                                <h1>Sign in to your account</h1>
                                 <div class="d-flex justify-content-center mb-2">
                                     <img id="applicationLoginLogo" class="application-logo" alt="Application logo" hidden>
                                 </div>
                                 <div class="d-flex justify-content-center">
-                                    <p id="appDescription" class="text-center"></p>
+                                    <p id="appDescription" class="login-application-name"></p>
                                 </div>
                                 <div class="d-flex justify-content-center">
-                                    <p id="schemeDescription" class="text-center" style="font-size: -2px;"></p>
+                                    <p id="schemeDescription" class="login-scheme-name"></p>
                                 </div>
                                 <input type="hidden" id="currentSchemeId">
-                                <p class="login-card-header-message" id="message">_</p>
+                                <p class="login-card-header-message" id="message" role="status" aria-live="polite" aria-atomic="true"></p>
                             </div>
 
                             <div id="screenContent">
                                 <!-- Screen 1: Username Input -->
                                 <form id="usernameForm">
                                     <div class="mb-2">
-                                        <input type="text" class="form-control text-center" id="username"
-                                            name="username" placeholder="" required>
+                                        <label for="username" class="form-label">Username</label>
+                                        <input type="text" class="form-control" id="username"
+                                            name="username" aria-describedby="message" placeholder="Enter your username" autocomplete="username"
+                                            autocapitalize="none" spellcheck="false" required>
                                     </div>
 
                                     <div class="text-center mt-3 mb-3">
                                         <div class="form-check form-switch d-flex justify-content-center">
-                                            <input class="form-check-input" type="checkbox" id="keepAuthenticated"
+                                            <input class="form-check-input" type="checkbox" role="switch" id="keepAuthenticated"
                                                 style="margin-top: 4px;">
                                             <label class="form-check-label text-muted" for="keepAuthenticated"
                                                 style="font-size: 0.85rem;">
@@ -93,18 +110,26 @@
 
 
 
-                                    <button type="submit" class="btn btn-dark w-100">Next</button>
+                                    <button type="submit" class="btn btn-primary w-100">Continue</button>
                                 </form>
 
                                 <!-- Screen 2: Generic Input -->
                                 <form id="genericPasswordForm" class="d-none">
                                     <div class="mb-2">
-                                        <input type="password" class="form-control text-center" id="genericPassword"
-                                            name="genericPassword" placeholder="" required>
+                                        <label for="genericPassword" class="form-label" id="credentialLabel">Password</label>
+                                        <div class="input-group">
+                                            <input type="password" class="form-control" id="genericPassword"
+                                            name="genericPassword" aria-describedby="message" placeholder="Enter your password" autocomplete="current-password" required>
+                                            <button type="button" class="btn btn-outline-secondary"
+                                                data-password-target="genericPassword" aria-controls="genericPassword"
+                                                aria-label="Show password" aria-pressed="false">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                     <div class="text-center mt-2 mb-2">
                                         <div class="form-check form-switch d-flex justify-content-center">
-                                            <input class="form-check-input" type="checkbox" id="keepAuthenticatedPassword"
+                                            <input class="form-check-input" type="checkbox" role="switch" id="keepAuthenticatedPassword"
                                                 style="margin-top: 4px;" disabled>
                                             <label class="form-check-label text-muted" id="keepAuthenticatedPasswordLabel" for="keepAuthenticatedPassword"
                                                 style="font-size: 0.85rem;">
@@ -114,22 +139,24 @@
                                     </div>
                                     <hr>
                                     <div class="mb-2">
-                                        <button type="submit" class="btn btn-dark w-100">Submit</button>
+                                        <button type="submit" class="btn btn-primary w-100">Sign in</button>
                                     </div>
                                     <div class="mb-2">
-                                        <button class="btn btn-secondary w-100" onclick="logout();">Restart</button>
+                                        <button type="button" class="btn btn-secondary w-100" onclick="logout();">Use a different account</button>
                                     </div>
                                 </form>
 
                                 <!-- Screen 3: OTP Token Input -->
                                 <form id="otpForm" class="d-none">
                                     <div class="mb-2">
-                                        <input type="text" class="form-control text-center" id="otp" name="otp"
-                                            placeholder="Enter your OTP" required maxlength="6" pattern="[0-9]{6}">
+                                        <label for="otp" class="form-label">One-time code</label>
+                                        <input type="text" class="form-control text-center" id="otp" name="otp" aria-describedby="message"
+                                            placeholder="000000" inputmode="numeric" autocomplete="one-time-code"
+                                            required maxlength="6" pattern="[0-9]{6}">
                                     </div>
                                     <div class="text-center mt-2 mb-2">
                                         <div class="form-check form-switch d-flex justify-content-center">
-                                            <input class="form-check-input" type="checkbox" id="keepAuthenticatedOtp"
+                                            <input class="form-check-input" type="checkbox" role="switch" id="keepAuthenticatedOtp"
                                                 style="margin-top: 4px;" disabled>
                                             <label class="form-check-label text-muted" id="keepAuthenticatedOtpLabel" for="keepAuthenticatedOtp"
                                                 style="font-size: 0.85rem;">
@@ -139,10 +166,10 @@
                                     </div>
                                     <hr>
                                     <div class="mb-2">
-                                        <button type="submit" class="btn btn-dark w-100">Verify</button>
+                                        <button type="submit" class="btn btn-primary w-100">Verify</button>
                                     </div>
                                     <div class="mb-2">
-                                        <button class="btn btn-secondary w-100" onclick="logout();">Restart</button>
+                                        <button type="button" class="btn btn-secondary w-100" onclick="logout();">Use a different account</button>
                                     </div>
                                 </form>
 
@@ -157,7 +184,7 @@
                                 <!-- Screen 5: Logout -->
                                 <div id="logoutForm" class="d-none">
                                     <div class="mb-2">
-                                        <button id="continueToAppBtn" class="btn btn-dark w-100" onclick="loadTokenAndRedirect();">Continue
+                                        <button id="continueToAppBtn" class="btn btn-primary w-100" onclick="loadTokenAndRedirect();">Continue
                                             to the application</button>
                                     </div>
                                     <div class="mb-2">
@@ -178,8 +205,15 @@
                                         <label for="changeNewPassword" class="form-label">
                                             <i class="fa-solid fa-plus"></i> New Password
                                         </label>
-                                        <input type="password" class="form-control text-center" id="changeNewPassword"
+                                        <div class="input-group">
+                                            <input type="password" class="form-control" id="changeNewPassword"
                                             placeholder="Enter new password" autocomplete="new-password">
+                                            <button type="button" class="btn btn-outline-secondary"
+                                                data-password-target="changeNewPassword" aria-controls="changeNewPassword"
+                                                aria-label="Show password" aria-pressed="false">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
                                     </div>
 
                                     <!-- Password Strength Validation Checklist -->
@@ -192,9 +226,16 @@
                                         <label for="changeConfirmPassword" class="form-label">
                                             <i class="fa-solid fa-check-double"></i> Confirm New Password
                                         </label>
-                                        <input type="password" class="form-control text-center"
+                                        <div class="input-group">
+                                            <input type="password" class="form-control"
                                             id="changeConfirmPassword" placeholder="Confirm new password"
                                             autocomplete="new-password">
+                                            <button type="button" class="btn btn-outline-secondary"
+                                                data-password-target="changeConfirmPassword" aria-controls="changeConfirmPassword"
+                                                aria-label="Show password" aria-pressed="false">
+                                                <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                     <hr>
                                     <div class="mb-2">
@@ -232,12 +273,12 @@
                                             <i class="fa-solid fa-shield-halved"></i> New OTP Code
                                         </label>
                                         <input type="text" class="form-control text-center"
-                                            id="changeOtpVerificationCode" placeholder="XXXXXX" maxlength="6"
-                                            pattern="[0-9]{6}" autocomplete="off">
+                                            id="changeOtpVerificationCode" placeholder="000000" inputmode="numeric" maxlength="6"
+                                            pattern="[0-9]{6}" autocomplete="one-time-code">
                                     </div>
                                     <hr>
                                     <div class="mb-2">
-                                        <button type="button" id="changeOtpSubmitBtn" class="btn btn-dark w-100">
+                                        <button type="button" id="changeOtpSubmitBtn" class="btn btn-primary w-100">
                                             <i class="fa-solid fa-check"></i> Verify & Change
                                         </button>
                                     </div>
@@ -251,12 +292,11 @@
                     </div>
 
 
-                    <div class="row text-center justify-content-center d-none d-md-block" style="font-size: 10px">
-                        <br>
-                        Licenced under SSPLv1
-                        <a href="https://github.com/unmanarc/libMantids30" style="font-size: 10px"
-                            target="_blank">Powered by libMantids3</a>
-                    </div>
+                    <footer class="login-footer">
+                        <p><i class="fa-solid fa-lock" aria-hidden="true"></i> uFastAuthD3 <span id="version"></span></p>
+                        <p>Licensed under SSPLv1 · <a href="https://github.com/unmanarc/libMantids30"
+                            target="_blank" rel="noopener">Powered by libMantids3<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+                    </footer>
 
 
 
@@ -264,21 +304,8 @@
             </div>
 
 
-            <script>
-                $('#username').keypress(function (e) {
-                    if (e.which === 13) { // Enter key
-                        $('#password').focus();
-                    }
-                });
-                $('#password').keypress(function (e) {
-                    var key = e.which;
-                    if (key == 13)  // the enter key code
-                    {
-                        ajaxLogin();
-                    }
-                });
-            </script>
-            <script src="assets/js/bootstrap.min.js" type="text/javascript"></script>
+        </div>
+    </main>
+    <script src="assets/js/bootstrap.bundle.min.js"></script>
 </body>
-
 </html>
