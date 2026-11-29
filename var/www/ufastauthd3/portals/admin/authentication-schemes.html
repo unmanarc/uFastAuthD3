@@ -1,22 +1,23 @@
 <!--<%include:/includes/inc.main.header.html%>-->
 
 <script>
-    document.getElementById("apptitle").innerHTML = "Authentication &#9658; Authentication Schemes";
+    document.getElementById("apptitle").textContent = "Authentication schemes";
+  document.getElementById("pageDescription").textContent = "Configure how people authenticate to your applications.";
     let authSchemes = [];
 </script>
 
-<div class="container-fluid">
+<div class="directory-panel">
     <div class="row">
-        <div class="col-8 mx-auto">
+        <div class="col-12">
             <div class="mb-3 d-flex justify-content-end" style="width: 100%;">
                 <button type="button" class="btn bfsuccess btn-primary" onclick="createAuthSchemeClearParameters()"
                     data-bs-toggle="modal" data-bs-target="#modalCreateAuthScheme">
-                    Create Authentication Scheme
+                    <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Create scheme
                 </button>
             </div>
             <table class="table table-hover">
                 <thead class="thead-light">
-                    <tr bgcolor=grey>
+                    <tr>
                         <th scope="col">Scheme ID</th>
                         <th scope="col">Description</th>
                         <th scope="col">Default For New Applications</th>
@@ -93,6 +94,9 @@
                 }),
             success: function (response) {
                 $("#tbody-authSchemes").empty();
+                if (response.schemes.length === 0) {
+                    $('#tbody-authSchemes').append('<tr><td colspan="4" class="text-center text-muted py-5">No authentication schemes yet. Create one to get started.</td></tr>');
+                }
 
                 for (let scheme of response["schemes"]) {
                     let schemeId = parseInt(scheme["id"]);

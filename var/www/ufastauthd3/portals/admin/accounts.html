@@ -1,49 +1,30 @@
 <!--<%include:/includes/inc.main.header.html%>-->
 
-<!--<%include:/includes/inc.layout.leftpanel.header.html%>-->
-<!--<%include:/includes/accounts/inc.links.accounts.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.middle.html%>-->
-
-
 <script>
 
-  document.getElementById("apptitle").innerHTML = "Accounts &#9658; Accounts Directory";
-  document.getElementById("mainview-accounts-directory-link").style.color = "white";
+  document.getElementById("apptitle").textContent = "Accounts";
+  document.getElementById("pageDescription").textContent = "Create accounts, manage access, and review account status.";
 
-  /*
-        document.getElementById(`ulist - status - ${ userId } `).innerHTML = " <span class=\"badge bg-primary\">Operational</span>";
-      else {
-        if (userInfo["enabled"] == false)
-          document.getElementById(`ulist - status - ${ userId } `).innerHTML = document.getElementById(`ulist - status - ${ userId } `).innerHTML + " <span class=\"badge bg-dark\">Disabled</span>";
-        if (userInfo["confirmed"] == false)
-          document.getElementById(`ulist - status - ${ userId } `).innerHTML = document.getElementById(`ulist - status - ${ userId } `).innerHTML + " <span class=\"badge bg-warning\">Unconfirmed</span>";
-        if (userInfo["expired"] == true)
-          document.getElementById(`ulist - status - ${ userId } `).innerHTML = document.getElementById(`ulist - status - ${ userId } `).innerHTML + " <span class=\"badge bg-warning\">Expired</span>";
-      }
-      if (userInfo["superuser"] == true)
-        document.getElementById(`ulist - status - ${ userId } `).innerHTML = document.getElementById(`ulist - status - ${ userId }`).innerHTML + " <span class=\"badge bg-danger\">Administrator</span>";
-  */
 
 </script>
 
-<div class="container-fluid" style="width: 95%;">
+<div class="directory-panel">
   <div class="d-flex justify-content-end mb-3">
 
 
-    <button type="button" class="btn bfsuccess btn-primary" data-bs-toggle="modal" data-bs-target="#modalCreateAccount">
-      Create New Account
+    <button type="button" class="btn bfsuccess btn-primary" onclick="createAccountClearParameters()" data-bs-toggle="modal" data-bs-target="#modalCreateAccount">
+      <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Create account
     </button>
 
   </div>
-  <hr>
   <table id="accountsTable" class="table table-striped table-hover">
     <thead>
       <tr>
         <th scope="col">Account Name</th>
-        <th scope="col">Creation</th>
-        <th scope="col">Expiration</th>
-        <th scope="col">Last Access</th>
-        <th scope="col">Last Password Change</th>
+        <th scope="col">Created</th>
+        <th scope="col">Expires</th>
+        <th scope="col">Last active</th>
+        <th scope="col">Password changed</th>
         <th scope="col">Applications</th>
         <th scope="col">Status</th>
         <th scope="col" style="text-align: right;">Controls&nbsp;</th>
@@ -72,7 +53,7 @@
         render: function (data, type, row) {
           var container = document.createElement('span');
           var icon = document.createElement('i');
-          icon.className = 'fa-regular fa-circle-user';
+          icon.className = 'fa-solid fa-circle-user';
           container.appendChild(icon);
           container.appendChild(document.createTextNode(' '));
           var nameSpan = document.createElement('span');
@@ -85,45 +66,41 @@
       },
       {
         data: "creation",
-        title: "Creation",
+        title: "Created",
         searchable: false,
         render: function (data, type, row) {
-          if (data === null || data === 0) return 'Never';
-          var date = new Date(data * 1000);
-          return date.toLocaleString();
+          return formatAccountTimestamp(data, type);
         }
       },
       {
         data: "expiration",
-        title: "Expiration",
+        title: "Expires",
         searchable: false,
         render: function (data, type, row) {
-          if (data === null || data === 0) return 'Never';
-          var date = new Date(data * 1000);
-          return date.toLocaleString();
+          return formatAccountTimestamp(data, type);
         }
       },
       {
         data: "lastLogin",
-        title: "Last Access",
+        title: "Last active",
         searchable: false,
         render: function (data, type, row) {
-          if (data === null || data === 0) return 'Never';
-          var date = new Date(data * 1000);
-          return date.toLocaleString();
+          return formatAccountTimestamp(data, type);
         }
       },
       {
         data: "lastPasswordChange",
-        title: "Last Password Change",
+        title: "Password changed",
         searchable: false,
         render: function (data, type, row) {
-          if (data === null || data === 0) return 'Never';
+          if (data === null || data === 0) {
+            return 'Never';
+          }
           var date = new Date(data * 1000);
           var today = new Date();
           var diffTime = Math.abs(today - date);
           var diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-          return diffDays + " days ago";
+          return diffDays === 0 ? "Today" : diffDays + (diffDays === 1 ? " day ago" : " days ago");
         }
       },
       {
@@ -136,8 +113,8 @@
             const noneBadge = document.createElement('span');
             noneBadge.className = 'badge bg-secondary';
             const noneIcon = document.createElement('i');
-            noneIcon.className = 'fas fa-ban';
-            noneIcon.style.color = 'lightcoral';
+            noneIcon.className = 'fas fa-ban text-muted';
+            noneIcon.setAttribute('aria-hidden', 'true');
             noneIcon.style.marginRight = '4px';
             noneBadge.appendChild(noneIcon);
             noneBadge.appendChild(document.createTextNode('None'));
@@ -151,6 +128,7 @@
             // Create anchor element
             const link = document.createElement('a');
             link.href = '/applications?edit=' + appnameb64;
+            link.setAttribute('aria-label', app.name + (app.isAppAdmin ? ', application administrator' : ', application member'));
 
             // Create badge element safely to prevent XSS
             const badge = document.createElement('span');
@@ -159,11 +137,11 @@
             // Add Font Awesome icon: star for admin, user for non-admin
             const icon = document.createElement('i');
             if (app.isAppAdmin) {
-              icon.className = 'fas fa-star';
+              icon.className = 'fas fa-star text-primary';
             } else {
-              icon.className = 'fas fa-user';
+              icon.className = 'fas fa-user text-muted';
             }
-            icon.style.color = 'lightblue';
+            icon.setAttribute('aria-hidden', 'true');
             icon.style.marginRight = '4px';
             badge.appendChild(icon);
 
@@ -193,25 +171,31 @@
             && row.DT_RowData.isInactive !== true;
 
           if (isOperational) {
-            statusHtml += '<span class="badge bg-primary">Operational</span>';
+            statusHtml += '<span class="badge bg-success">Operational</span>';
           } else {
-            if (row.DT_RowData.isEnabled === false)
+            if (row.DT_RowData.isEnabled === false) {
               statusHtml += '<span class="badge bg-warning">Disabled</span>';
-            if (row.DT_RowData.isAccountConfirmed === false)
+            }
+            if (row.DT_RowData.isAccountConfirmed === false) {
               statusHtml += '<span class="badge bg-black">Unconfirmed</span>';
-            if (row.DT_RowData.isBlocked === true)
+            }
+            if (row.DT_RowData.isBlocked === true) {
               statusHtml += '<span class="badge bg-warning">Blocked</span>';
-            if (row.DT_RowData.isInactive === true)
+            }
+            if (row.DT_RowData.isInactive === true) {
               statusHtml += '<span class="badge bg-warning">Inactive</span>';
+            }
           }
 
           // Always show Administrator if applicable
-          if (row.DT_RowData.isAdmin === true)
+          if (row.DT_RowData.isAdmin === true) {
             statusHtml += '<span class="badge bg-danger">Administrator</span>';
+          }
 
           // Show Credential Blocked if any credential is blocked
-          if (row.DT_RowData.hasBlockedCredential === true)
+          if (row.DT_RowData.hasBlockedCredential === true) {
             statusHtml += '<span class="badge bg-warning">Credential Blocked</span>';
+          }
 
           statusHtml += '</div>';
 
@@ -278,7 +262,6 @@
 <!--<%include:/includes/accounts/inc.modal.newaccount.html%>-->
 <!--<%include:/includes/accounts/inc.modal.editaccount.html%>-->
 
-<!--<%include:/includes/inc.layout.leftpanel.footer.html%>-->
 <!--<%include:/includes/inc.main.footer.html%>-->
 
 

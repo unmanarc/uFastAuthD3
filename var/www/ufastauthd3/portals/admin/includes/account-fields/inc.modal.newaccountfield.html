@@ -1,6 +1,8 @@
 <script>
     // Tracks whether the account field modal is being used to create or to edit a field.
     let accountFieldModalMode = 'create';
+    // This property has no editable control; retain it when other settings are saved.
+    let accountFieldIsOptional = true;
 
     function updateFieldTypeIcon() {
         var fieldType = document.getElementById("fieldType").value;
@@ -48,6 +50,7 @@
     function createAccountFieldClearParameters() {
         // Reset modal mode to "create"
         accountFieldModalMode = 'create';
+        accountFieldIsOptional = true;
 
         // Reset text inputs
         document.getElementById("fieldName").value = "";
@@ -99,6 +102,7 @@
         }
     }
 
+    /** @brief Load saved field settings even when optional attribute groups are absent. */
     function editAccoundField(fieldNameB64) {
         const fieldName = window.atob(fieldNameB64);
 
@@ -111,20 +115,23 @@
             }),
             error: commonFunctionError,
             success: function (response, textStatus, xhr) {
+                // Built-in and older fields can omit any optional attribute group.
+                const attributes = response.extendedAttributes ?? {};
+                const behavior = attributes.behavior ?? {};
+                const visibility = attributes.visibility ?? {};
+                const security = attributes.security ?? {};
+
                 // Switch the modal to "edit" mode BEFORE showing it, so the submit button
                 // is already bound to the update action when the user clicks it.
                 accountFieldModalMode = 'edit';
-
-                // Use the jQuery plugin (same instance the data-bs-toggle create button uses)
-                // so a single Bootstrap modal instance manages both the create and edit paths.
-                $('#modalCreateAccountField').modal('show');
+                accountFieldIsOptional = response.isOptionalField ?? true;
 
                 // Populate form fields with response data
                 document.getElementById("fieldName").value = fieldName;
                 document.getElementById("fieldName").readOnly = true;
                 document.getElementById("fieldName").style.backgroundColor = "#f8f9fa";
                 document.getElementById("fieldDescription").value = response.description || "";
-                document.getElementById("fieldRegexpValidator").value = response.extendedAttributes.behavior.regexpValidator || "";
+                document.getElementById("fieldRegexpValidator").value = behavior.regexpValidator ?? "";
 
                 // Set select dropdown value
                 const fieldTypeSelect = document.getElementById("fieldType");
@@ -139,10 +146,10 @@
                 updateFieldTypeIcon();
 
                 // Set checkbox states
-                document.getElementById("includeInToken").checked = response.extendedAttributes.visibility.includeInToken ?? false;
-                document.getElementById("includeInAPISync").checked = response.extendedAttributes.visibility.includeInAPISync ?? false;
-                document.getElementById("canUserEdit").checked = response.extendedAttributes.security.canUserEdit ?? false;
-                document.getElementById("canUserView").checked = response.extendedAttributes.security.canUserView ?? false;
+                document.getElementById("includeInToken").checked = visibility.includeInToken ?? false;
+                document.getElementById("includeInAPISync").checked = visibility.includeInAPISync ?? false;
+                document.getElementById("canUserEdit").checked = security.canUserEdit ?? false;
+                document.getElementById("canUserView").checked = security.canUserView ?? false;
                 document.getElementById("isUnique").checked = response.isUnique ?? false;
                 document.getElementById("isLoginIdentifier").checked = response.isLoginIdentifier ?? false;
 
@@ -157,6 +164,9 @@
                 if (updateButton) {
                     updateButton.innerText = "Update Field";
                 }
+
+                // Show the fully populated form using the same instance as the create path.
+                $('#modalCreateAccountField').modal('show');
             }
         });
     }
@@ -205,7 +215,7 @@
                 fieldType: $("#fieldType").val(),
                 isUnique: $("#isUnique:checked").length > 0,
                 isLoginIdentifier: $("#isLoginIdentifier:checked").length > 0,
-                isOptionalField: $("#isOptionalField:checked").length > 0,
+                isOptionalField: accountFieldIsOptional,
                 extendedAttributes: {
                     visibility: {
                         includeInToken: $("#includeInToken:checked").length > 0,

@@ -93,7 +93,7 @@
                             var char = String.fromCharCode(parseInt(hex, 16));
                             fieldName = char + fieldName;
                         }
-                        var value = $input.val();
+                        var value = portalUI.readAccountFieldValue($input[0]);
 
                         // Validate regex if available
                         if (window.fieldRegexpMap && window.fieldRegexpMap[fieldName]) {
@@ -304,7 +304,7 @@
 
                     if (inputElement.length > 0) {
                         if (fieldType === 'CHECKBOX') {
-                            inputElement.prop('checked', value);
+                            inputElement.prop('checked', portalUI.parseBooleanField(value));
                         } else {
                             inputElement.val(value);
                         }

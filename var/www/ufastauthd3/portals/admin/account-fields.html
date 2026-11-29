@@ -1,20 +1,15 @@
 <!--<%include:/includes/inc.main.header.html%>-->
 
-<!--<%include:/includes/inc.layout.leftpanel.header.html%>-->
-<!--<%include:/includes/accounts/inc.links.accounts.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.middle.html%>-->
-
 <script>
-  document.getElementById("apptitle").innerHTML = "Accounts &#9658; Accounts Fields";
-  document.getElementById("mainview-account-fields-link").style.color = "white";
+  document.getElementById("apptitle").textContent = "Account fields";
+  document.getElementById("pageDescription").textContent = "Define the information collected and stored for each account.";
 </script>
 
-<div class="container-fluid" style="width: 95%;">
+<div class="directory-panel">
   <div class="d-flex justify-content-end mb-3">
     <button type="button" class="btn bfsuccess btn-primary" data-bs-toggle="modal" data-bs-target="#modalCreateAccountField"
-      onclick="createAccountFieldClearParameters()">Create New Field</button>
+      onclick="createAccountFieldClearParameters()"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Create field</button>
   </div>
-  <hr>
   <table id="fieldsTable" class="table table-striped table-hover">
      <thead>
        <tr>
@@ -105,6 +100,75 @@
   }
 
 
+  /** @brief Render a field key without type decoration or executable markup. */
+  function renderAccountFieldName(data, type) {
+    if (type !== 'display') {
+      return data || '';
+    }
+    const name = document.createElement('span');
+    name.className = 'text-primary fw-semibold';
+    name.textContent = data || '';
+    return name.outerHTML;
+  }
+
+  /** @brief Pair the readable field type with its matching Font Awesome icon. */
+  function renderAccountFieldType(data, type) {
+    if (type !== 'display') {
+      return data || '';
+    }
+    const types = new Map([
+      ['TEXTLINE', ['fa-font', 'Text line']],
+      ['TEXTAREA', ['fa-align-left', 'Text area']],
+      ['PASSWORD', ['fa-key', 'Secret']],
+      ['EMAIL', ['fa-envelope', 'Email']],
+      ['NUMBER', ['fa-hashtag', 'Number']],
+      ['CHECKBOX', ['fa-square-check', 'Boolean']]
+    ]);
+    const [iconClass, label] = types.get(data) || ['fa-circle-info', data || 'Unknown'];
+    const container = document.createElement('span');
+    container.className = 'd-inline-flex align-items-center gap-2 text-nowrap';
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid ' + iconClass + ' text-muted';
+    icon.setAttribute('aria-hidden', 'true');
+    container.append(icon, document.createTextNode(label));
+    return container.outerHTML;
+  }
+
+  /** @brief Show saved field constraints, visibility, and editing permissions as badges. */
+  function renderAccountFieldProperties(data, type, row) {
+    const attributes = row.extendedAttributes ?? {};
+    const visibility = attributes.visibility ?? {};
+    const security = attributes.security ?? {};
+    const behavior = attributes.behavior ?? {};
+    const properties = [
+      [true, row.isOptionalField === false ? 'Required' : 'Optional', 'bg-secondary'],
+      [row.isUnique === true, 'Unique', 'bg-primary'],
+      [row.isLoginIdentifier === true, 'Login identifier', 'bg-warning'],
+      [visibility.includeInToken === true, 'Included in token', 'bg-info'],
+      [visibility.includeInAPISync === true, 'Included in API sync', 'bg-info'],
+      [visibility.includeInSearch === true, 'Included in search', 'bg-info'],
+      [visibility.includeInColumnView === true, 'Included in column view', 'bg-info'],
+      [security.canUserEdit === true, 'User editable', 'bg-success'],
+      [security.canUserView === true, 'User visible', 'bg-secondary'],
+      [Boolean(behavior.regexpValidator), 'Format validation', 'bg-secondary', behavior.regexpValidator]
+    ].filter(function (property) { return property[0]; });
+    if (type !== 'display') {
+      return properties.map(function (property) { return property[1]; }).join(', ');
+    }
+    const container = document.createElement('div');
+    container.className = 'd-flex flex-wrap gap-1';
+    properties.forEach(function ([enabled, label, color, detail]) {
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + color;
+      badge.textContent = label;
+      if (detail) {
+        badge.title = detail;
+      }
+      container.append(badge);
+    });
+    return container.outerHTML;
+  }
+
   new DataTable('#fieldsTable', {
     ajax: {
       "url": "/api/v1/searchFields",
@@ -129,56 +193,25 @@
         data: "fieldName",
         title: "Field Name",
         orderable: false,
-        render: function (data, type, row) {
-          var fieldType = row.fieldType || '';
-          var iconClass = 'fa-circle-info';
-          switch (fieldType) {
-            case 'TEXTLINE':
-              iconClass = 'fa-font';
-              break;
-            case 'TEXTAREA':
-              iconClass = 'fa-align-left';
-              break;
-            case 'PASSWORD':
-              iconClass = 'fa-key';
-              break;
-            case 'EMAIL':
-              iconClass = 'fa-envelope';
-              break;
-            case 'NUMBER':
-              iconClass = 'fa-hashtag';
-              break;
-            case 'CHECKBOX':
-              iconClass = 'fa-square-check';
-              break;
-          }
-          return '<i class="fa-solid ' + iconClass + '"></i> <span class="text-primary" style="font-weight: bold;">' + (data || '') + '</span>';
-        }
+        render: renderAccountFieldName
       },
       {
         data: "fieldDescription",
         title: "Field Description",
-        orderable: false
+        orderable: false,
+        render: DataTable.render.text()
       },
       {
         data: "fieldType",
         title: "Field Type",
-        orderable: false
+        orderable: false,
+        render: renderAccountFieldType
       },
        {
          data: null,
          title: "Properties",
          orderable: false,
-         render: function (data, type, row) {
-           let badges = '';
-           if (row.isUnique) {
-             badges += '<span class="badge bg-primary">Unique</span> ';
-           }
-           if (row.isLoginIdentifier) {
-             badges += '<span class="badge bg-warning">Login Identifier</span>';
-           }
-           return badges;
-         }
+         render: renderAccountFieldProperties
        },
        {
          data: null,
@@ -214,5 +247,4 @@
 </script>
 
 <!--<%include:/includes/account-fields/inc.modal.newaccountfield.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.footer.html%>-->
 <!--<%include:/includes/inc.main.footer.html%>-->

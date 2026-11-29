@@ -1,27 +1,23 @@
 <!--<%include:/includes/inc.main.header.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.header.html%>-->
-<!--<%include:/includes/applications/inc.links.applications.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.middle.html%>-->
 
 <script>
-  document.getElementById("apptitle").innerHTML = "Applications &#9658; Applications Directory";
-  document.getElementById("mainview-application-directory-link").style.color = "white";
+  document.getElementById("apptitle").textContent = "Applications";
+  document.getElementById("pageDescription").textContent = "Manage connected applications and the people who can access them.";
 </script>
 
-<div class="container-fluid" style="width: 95%;">
+<div class="directory-panel">
   <div class="d-flex justify-content-end mb-3">
     <button type="button" class="btn bfsuccess btn-primary" data-bs-toggle="modal" data-bs-target="#modalCreateApplication"
       onclick="createApplicationClearParameters()">
-      Create New Application
+      <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Create application
     </button>
   </div>
-  <hr>
-
   <table id="applicationsTable" class="table table-striped table-hover">
     <thead>
       <tr>
         <th scope="col">Application Name</th>
         <th scope="col">Description</th>
+        <th scope="col">Registered Accounts</th>
         <th scope="col" style="text-align: right;">Creator</th>
         <th scope="col" style="text-align: right;">Controls&nbsp;</th>
       </tr>
@@ -125,7 +121,6 @@
 <!--<%include:/includes/applications/scopes/inc.modal.newscope.html%>-->
 
 
-<!--<%include:/includes/inc.layout.leftpanel.footer.html%>-->
 <!--<%include:/includes/inc.main.footer.html%>-->
 
 

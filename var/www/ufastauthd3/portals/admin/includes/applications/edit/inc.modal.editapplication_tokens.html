@@ -245,57 +245,46 @@
         populateApplicationTokensConfig(currentTokenConfig);
     }
 
+    /** @brief Load all token controls, resetting omitted groups instead of retaining another app's values. */
     function populateApplicationTokensConfig(tokensConfig) {
-        document.getElementById('modifyTokenButtons').style.display = 'none';
+        const config = tokensConfig ?? {};
+        const session = config.sessionConfiguration ?? {};
+        const tokens = config.tokensConfiguration ?? {};
+        const access = tokens.accessToken ?? {};
+        const refresh = tokens.refreshToken ?? {};
+        const algorithm = tokens.signAlgorithm || 'HS256';
 
+        document.getElementById('modifyTokenButtons').style.display = 'none';
         document.getElementById('newHSKey').value = '';
         document.getElementById('validationKeyFile').value = '';
         document.getElementById('signingKeyFile').value = '';
 
-        if (tokensConfig != null) {
-            // Main configuration
-            document.getElementById('enableInactivityTimeout').checked = tokensConfig.sessionConfiguration.enableInactivityTimeout ?? true;
-            document.getElementById('sessionInactivityTimeout').value = tokensConfig.sessionConfiguration.inactivityTimeout || 180;
-            document.getElementById('sessionInactivityGraceTime').value = tokensConfig.sessionConfiguration.inactivityGraceTime || 30;
+        // Missing inactivity settings are disabled at runtime; preserve explicit false and zero.
+        document.getElementById('enableInactivityTimeout').checked = session.enableInactivityTimeout ?? false;
+        document.getElementById('sessionInactivityTimeout').value = session.inactivityTimeout ?? 180;
+        document.getElementById('sessionInactivityGraceTime').value = session.inactivityGraceTime ?? 30;
+        document.getElementById('signAlgorithm').value = algorithm;
+        document.getElementById('allowRefreshTokenRenovation').checked = tokens.allowRefreshTokenRenovation ?? false;
+        document.getElementById('includeApplicationScopes').checked = tokens.includeApplicationScopes ?? true;
+        document.getElementById('includeApplicationRoles').checked = tokens.includeApplicationRoles ?? true;
+        document.getElementById('includeBasicAccountInfo').checked = tokens.includeBasicAccountInfo ?? true;
 
-            // Token configuration
-            if (tokensConfig.tokensConfiguration) {
-                const tokens = tokensConfig;
+        const symmetric = algorithm.startsWith('HS');
+        document.getElementById('modifyRSKey').style.display = symmetric ? 'none' : 'block';
+        document.getElementById('modifyHSKey').style.display = symmetric ? 'block' : 'none';
 
-                document.getElementById('signAlgorithm').value = tokensConfig.tokensConfiguration.signAlgorithm || 'HS256';
-                document.getElementById('allowRefreshTokenRenovation').checked = tokensConfig.tokensConfiguration.allowRefreshTokenRenovation ?? false;
-                document.getElementById('includeApplicationScopes').checked = tokensConfig.tokensConfiguration.includeApplicationScopes ?? true;
-                document.getElementById('includeApplicationRoles').checked = tokensConfig.tokensConfiguration.includeApplicationRoles ?? true;
-                document.getElementById('includeBasicAccountInfo').checked = tokensConfig.tokensConfiguration.includeBasicAccountInfo ?? true;
+        // The API stores cookie settings inside tokensConfiguration, alongside the algorithm.
+        document.getElementById('accessTokenPath').value = access.path ?? '/';
+        document.getElementById('accessTokenTimeout').value = access.timeout ?? 300;
+        document.getElementById('useSessionCookiesByDefault').checked = access.useSessionCookiesByDefault ?? true;
+        document.getElementById('refreshTokenPath').value = refresh.path ?? '/auth';
+        document.getElementById('refreshTokenTimeout').value = refresh.timeout ?? 2592000;
 
-                if (tokensConfig.tokensConfiguration.signAlgorithm.startsWith('HS')) {
-                    document.getElementById('modifyRSKey').style.display = 'none';
-                    document.getElementById('modifyHSKey').style.display = 'block';
-                } else {
-                    document.getElementById('modifyRSKey').style.display = 'block';
-                    document.getElementById('modifyHSKey').style.display = 'none';
-                }
-
-                if (tokens.accessToken) {
-                    document.getElementById('accessTokenPath').value = tokens.accessToken.path || '/';
-                    document.getElementById('accessTokenTimeout').value = tokens.accessToken.timeout || 300;
-                    document.getElementById('useSessionCookiesByDefault').checked = tokens.accessToken.useSessionCookiesByDefault ?? true;
-                }
-
-                if (tokens.refreshToken) {
-                    document.getElementById('refreshTokenPath').value = tokens.refreshToken.path || '/auth';
-                    document.getElementById('refreshTokenTimeout').value = tokens.refreshToken.timeout || 2592000;
-                }
-            }
-            updatePrettyTime('sessionInactivityTimeout', 'sessionInactivityTimeoutPretty');
-            updatePrettyTime('sessionInactivityGraceTime', 'sessionInactivityGraceTimePretty');
-            updatePrettyTime('accessTokenTimeout', 'accessTokenTimeoutPretty');
-            updatePrettyTime('refreshTokenTimeout', 'refreshTokenTimeoutPretty');
-
-            // Toggle visibility of timeout fields based on enableInactivityTimeout
-            toggleSessionTimeoutFields();
-        }
-
+        updatePrettyTime('sessionInactivityTimeout', 'sessionInactivityTimeoutPretty');
+        updatePrettyTime('sessionInactivityGraceTime', 'sessionInactivityGraceTimePretty');
+        updatePrettyTime('accessTokenTimeout', 'accessTokenTimeoutPretty');
+        updatePrettyTime('refreshTokenTimeout', 'refreshTokenTimeoutPretty');
+        toggleSessionTimeoutFields();
         currentTokenConfig = tokensConfig;
     }
 

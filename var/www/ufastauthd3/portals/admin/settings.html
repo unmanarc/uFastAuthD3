@@ -1,106 +1,38 @@
 <!--<%include:/includes/inc.main.header.html%>-->
 <script>
-  document.getElementById("apptitle").innerHTML = "Settings &#9658; System Settings";
+  document.getElementById("apptitle").textContent = "System settings";
+  document.querySelector('.page-eyebrow').textContent = "Settings";
+  document.getElementById("pageDescription").textContent = "Configure account information and authentication policies.";
 </script>
 
-
-<div class="container mt-5">
-  <div class="row justify-content-center">
-
-
-    
-    <!-- Manage Accounts Fields -->
-    <div class="col-md-3 mb-4">
-      <div class="card text-center shadow-sm">
-        <a href="/account-fields" class="text-decoration-none">
-          <div class="card-body">
-            <i class="fas fa-pen-to-square" style="font-size: 128px; color: black;"></i>
-            <br><br>
-            <h5 class="card-title">Manage Accounts Fields</h5>
-          </div>
-        </a>
+<div class="row g-4 settings-grid">
+  <div class="col-12 col-md-6 col-xl-4">
+    <div class="card">
+      <div class="card-body">
+        <span class="settings-icon"><i class="fa-solid fa-address-card" aria-hidden="true"></i></span>
+        <h2 class="card-title"><a class="stretched-link text-decoration-none" href="/account-fields">Account fields</a></h2>
+        <p class="text-muted mb-0">Choose the profile information and login identifiers collected for your accounts.</p>
       </div>
     </div>
-
-
-    <!-- Authentication Schemes -->
-    <div class="col-md-3 mb-4">
-      <div class="card text-center shadow-sm">
-        <a href="/authentication-schemes" class="text-decoration-none">
-          <div class="card-body">
-            <i class="fas fa-user-lock" style="font-size: 128px; color: black;"></i>
-            <br><br>
-            <h5 class="card-title">Authentication Schemes</h5>
-          </div>
-        </a>
+  </div>
+  <div class="col-12 col-md-6 col-xl-4">
+    <div class="card">
+      <div class="card-body">
+        <span class="settings-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
+        <h2 class="card-title"><a class="stretched-link text-decoration-none" href="/authentication-schemes">Authentication schemes</a></h2>
+        <p class="text-muted mb-0">Define authentication steps and the default sign-in scheme for new applications.</p>
       </div>
     </div>
-
-
-    <!-- Authentication Slots -->
-    <div class="col-md-3 mb-4">
-      <div class="card text-center shadow-sm">
-        <a href="/authentication-slots" class="text-decoration-none">
-          <div class="card-body">
-            <i class="fas fa-key" style="font-size: 128px; color: black;"></i>
-            <br><br>
-            <h5 class="card-title">Authentication Slots</h5>
-          </div>
-        </a>
+  </div>
+  <div class="col-12 col-md-6 col-xl-4">
+    <div class="card">
+      <div class="card-body">
+        <span class="settings-icon"><i class="fa-solid fa-key" aria-hidden="true"></i></span>
+        <h2 class="card-title"><a class="stretched-link text-decoration-none" href="/authentication-slots">Authentication slots</a></h2>
+        <p class="text-muted mb-0">Configure password and one-time code credentials, hashing, and security policies.</p>
       </div>
     </div>
-
-
   </div>
 </div>
-
-<!--
-<div class="container mt-5">
-  <div class="row justify-content-center">
-
-
-    <! -- Maintenance -- >
-    <div class="col-md-3 mb-4">
-      <div class="card text-center shadow-sm">
-        <a href="/maintenance" class="text-decoration-none">
-          <div class="card-body">
-            <i class="fas fa-wrench" style="font-size: 128px; color: black;"></i>
-            <br><br>
-            <h5 class="card-title">Maintenance</h5>
-          </div>
-        </a>
-      </div>
-    </div>
-
-    <! -- Logs -- >
-    <div class="col-md-3 mb-4">
-      <div class="card text-center shadow-sm">
-        <a href="/logs" class="text-decoration-none">
-          <div class="card-body">
-            <i class="fas fa-clipboard-list" style="font-size: 128px; color: black;"></i>
-            <br><br>
-            <h5 class="card-title">Logs</h5>
-          </div>
-        </a>
-      </div>
-    </div>
-
-    <! -- Current Status -- >
-    <div class="col-md-3 mb-4">
-      <div class="card text-center shadow-sm">
-        <a href="/current-status" class="text-decoration-none">
-          <div class="card-body">
-            <i class="fas fa-info-circle" style="font-size: 128px; color: black;"></i>
-            <br><br>
-            <h5 class="card-title">Current Status</h5>
-          </div>
-        </a>
-      </div>
-    </div>
-   
-
-  </div>
-</div>
--->
 
 <!--<%include:/includes/inc.main.footer.html%>-->

@@ -147,15 +147,16 @@
 
 <script>
 
+    /** @brief Load a slot without carrying optional settings over from the previous edit. */
     function editAuthSlot(slotId) {
         let slot = authSlots[slotId];
 
         $("#editSlotID").val(slotId);
         $("#editDescription").val(slot['description']);
         $("#editFunction").val(slot['passwordFunction']);
-        $("#editDefaultExpiration").val(slot['defaultExpirationSeconds']);
-        $("#editTotp2FAStepsToleranceWindow").val(slot['totp2FAStepsToleranceWindow']);
-        $("#editCanSkipWhenExpired").prop("checked", slot['canSkipWhenExpired']);
+        $("#editDefaultExpiration").val(slot['defaultExpirationSeconds'] ?? 0);
+        $("#editTotp2FAStepsToleranceWindow").val(slot['totp2FAStepsToleranceWindow'] ?? 0);
+        $("#editCanSkipWhenExpired").prop("checked", slot['canSkipWhenExpired'] ?? false);
 
         // Parse and populate strength validation UI
         parseStrengthJSON('#editStrengthForm', slot['strengthJSONValidator']);

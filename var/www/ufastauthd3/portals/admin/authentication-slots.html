@@ -1,22 +1,23 @@
 <!--<%include:/includes/inc.main.header.html%>-->
 
 <script>
-    document.getElementById("apptitle").innerHTML = "Authentication &#9658; Authentication Slots";
+    document.getElementById("apptitle").textContent = "Authentication slots";
+  document.getElementById("pageDescription").textContent = "Manage credential types and the policies that protect them.";
     let authSlots = [];
 </script>
 
-<div class="container-fluid">
+<div class="directory-panel">
     <div class="row">
-        <div class="col-8 mx-auto">
+        <div class="col-12">
             <div class="mb-3 d-flex justify-content-end" style="width: 100%;">
                 <button type="button" class="btn bfsuccess btn-primary" onclick="createAuthSlotClearParameters()"
                     data-bs-toggle="modal" data-bs-target="#modalCreateAuthSlot">
-                    Create New Authentication Slot
+                    <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Create slot
                 </button>
             </div>
             <table class="table table-hover">
                 <thead class="thead-light">
-                    <tr bgcolor=grey>
+                    <tr>
                         <th scope="col">Slot ID</th>
                         <th scope="col">Description</th>
                         <th scope="col">Hash Function</th>
@@ -84,6 +85,9 @@
                 }),
             success: function (response) {
                 $("#tbody-authSlots").empty();
+                if (response.length === 0) {
+                    $('#tbody-authSlots').append('<tr><td colspan="4" class="text-center text-muted py-5">No authentication slots yet. Create one to get started.</td></tr>');
+                }
 
                 for (let slot of response) {
                     let slotId = parseInt(slot["id"]);
