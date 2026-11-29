@@ -5,6 +5,7 @@ using namespace Mantids30;
 
 void AdminPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpoints)
 {
+    addEndpoints_ProfileImages(endpoints);
     addEndpoints_Monitoring(endpoints);
     addEndpoints_Logs(endpoints);
     addEndpoints_AccountCredentials(endpoints);

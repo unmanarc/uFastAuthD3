@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IdentityManager/credentialvalidator.h"
+#include "Web/AccountImages/accountimages_endpoints.h"
 
 #include "Web/AdminPortal/adminportal_endpoints_account_credentials.h"
 #include "Web/AdminPortal/adminportal_endpoints_accounts.h"
@@ -26,7 +27,8 @@ class AdminPortal_Endpoints : private AdminPortal_Endpoints_Accounts,
                               private AdminPortal_Endpoints_AuthController,
                               private AdminPortal_Endpoints_ApplicationActivities,
                               private AdminPortal_Endpoints_Monitoring,
-                              private AdminPortal_Endpoints_Logs
+                              private AdminPortal_Endpoints_Logs,
+                              private AccountImages_Endpoints
 {
 public:
     using Endpoints = Mantids30::Server::WebRESTFul::RESTful::Endpoints;

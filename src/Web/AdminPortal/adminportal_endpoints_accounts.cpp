@@ -1,4 +1,5 @@
 #include "adminportal_endpoints_accounts.h"
+#include "IdentityManager/accountimage.h"
 #include "IdentityManager/ds_account.h"
 #include "IdentityManager/ds_application.h"
 #include "IdentityManager/ds_authentication.h"
@@ -168,6 +169,9 @@ APIReturn AdminPortal_Endpoints_Accounts::createAccount(void *context, const Req
 
             case UpdateAccountDetailFieldValuesResult::Status::PERMISSION_DENIED:
                 return {HTTP::Status::Code::S_403_FORBIDDEN, "permission_denied", "User lacks permission to edit one or more detail fields"};
+
+            case UpdateAccountDetailFieldValuesResult::Status::IMAGE_VALIDATION_FAILED:
+                return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image", "Invalid image. Use a static JPEG, PNG or GIF within the configured limits."};
 
             case UpdateAccountDetailFieldValuesResult::Status::REGEX_VALIDATION_FAILED:
                 return {HTTP::Status::Code::S_400_BAD_REQUEST,
@@ -467,6 +471,10 @@ APIReturn AdminPortal_Endpoints_Accounts::createAccountDetailField(void *context
 
     AccountDetailField fieldDetails;
     fieldDetails.fromJSON(*request.inputJSON);
+    if (!AccountImage::validDefinition(fieldDetails))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image_policy", "Image fields require valid image limits and cannot be unique or used to log in."};
+    }
     std::string fieldName(DataFormat::JSON::ASSTRING((*request.inputJSON), "fieldName", ""));
     if (fieldName.empty())
     {
@@ -485,6 +493,10 @@ AdminPortal_Endpoints_Accounts::APIReturn AdminPortal_Endpoints_Accounts::update
     APIReturn response;
     AccountDetailField fieldDetails;
     fieldDetails.fromJSON(*request.inputJSON);
+    if (!AccountImage::validDefinition(fieldDetails))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image_policy", "Image fields require valid image limits and cannot be unique or used to log in."};
+    }
     std::string fieldName(DataFormat::JSON::ASSTRING((*request.inputJSON), "fieldName", ""));
     if (fieldName.empty())
     {
@@ -630,6 +642,11 @@ APIReturn AdminPortal_Endpoints_Accounts::updateAccountDetailFieldsValues(void *
     // Process each field value in the array
     for (const auto &i : fieldValuesArray.as_array())
     {
+        const auto &value = DataFormat::JSON::MEMBER_OR_NULL(i, "value");
+        if (!value.is_null() && !value.is_string())
+        {
+            return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_request", "Field values must be strings or null"};
+        }
         std::string fieldName(DataFormat::JSON::ASSTRING(i, "name", ""));
         std::string fieldValue(DataFormat::JSON::ASSTRING(i, "value", ""));
         if (!fieldName.empty())
@@ -655,6 +672,9 @@ APIReturn AdminPortal_Endpoints_Accounts::updateAccountDetailFieldsValues(void *
 
     case UpdateAccountDetailFieldValuesResult::Status::PERMISSION_DENIED:
         return {HTTP::Status::Code::S_403_FORBIDDEN, "permission_denied", "User lacks permission to edit one or more fields"};
+
+    case UpdateAccountDetailFieldValuesResult::Status::IMAGE_VALIDATION_FAILED:
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image", "Invalid image. Use a static JPEG, PNG or GIF within the configured limits."};
 
     case UpdateAccountDetailFieldValuesResult::Status::REGEX_VALIDATION_FAILED:
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "regex_validation_failed", "One or more values failed regex validation: " + boost::algorithm::join(result.regexInvalidFields, ", ")};
