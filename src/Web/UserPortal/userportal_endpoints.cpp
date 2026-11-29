@@ -22,6 +22,8 @@ void UserPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpoi
 {
     using SecurityRequirements = Mantids30::Server::WebRESTFul::Security::Requirements;
 
+    addEndpoints_ProfileImages(endpoints);
+
     // TODO: assign permissions.
     // TODO: log password change/delete
     endpoints->addEndpoint(HTTP::Method::GET, "getLastLogin", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &getLastLogin);
@@ -191,6 +193,11 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::updateAccountDetailFieldsV
     // Process each field value in the array
     for (const auto &i : fieldValuesArray.as_array())
     {
+        const auto &value = DataFormat::JSON::MEMBER_OR_NULL(i, "value");
+        if (!value.is_null() && !value.is_string())
+        {
+            return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_request", "Field values must be strings or null"};
+        }
         std::string fieldName (DataFormat::JSON::ASSTRING(i, "name", ""));
         std::string fieldValue (DataFormat::JSON::ASSTRING(i, "value", ""));
         if (!fieldName.empty())
@@ -215,6 +222,9 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::updateAccountDetailFieldsV
 
     case UpdateAccountDetailFieldValuesResult::Status::REGEX_VALIDATION_FAILED:
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "regex_validation_failed", "One or more values failed regex validation: " + boost::algorithm::join(result.regexInvalidFields, ", ")};
+
+    case UpdateAccountDetailFieldValuesResult::Status::IMAGE_VALIDATION_FAILED:
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image", "Invalid image. Use a static JPEG, PNG or GIF within the field's file size and dimension limits."};
 
     case UpdateAccountDetailFieldValuesResult::Status::DUPLICATE_LOGIN_IDENTIFIER:
         return {HTTP::Status::Code::S_409_CONFLICT, "duplicate_login_identifier", "Login identifier conflict for fields: " + boost::algorithm::join(result.duplicateFields, ", ")};

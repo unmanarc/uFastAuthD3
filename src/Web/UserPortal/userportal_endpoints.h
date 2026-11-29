@@ -1,4 +1,5 @@
 #pragma once
+#include "Web/AccountImages/accountimages_endpoints.h"
 
 #include <Mantids30/DataFormat/JSON/json.h>
 
@@ -6,7 +7,7 @@
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <Mantids30/Protocol/HTTP/httpv1_base.h>
 
-class UserPortal_Endpoints
+class UserPortal_Endpoints : private AccountImages_Endpoints
 {
 public:
     using Endpoints = Mantids30::Server::WebRESTFul::RESTful::Endpoints;
