@@ -1,0 +1,296 @@
+/* Administration dashboard. Reuse the portal's colors, cards and focus styles. */
+.dashboard-toolbar,
+.dashboard-section-heading,
+.dashboard-check {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.dashboard-toolbar {
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+}
+
+.dashboard-freshness {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    color: var(--portal-muted);
+    font-size: .8125rem;
+}
+
+.dashboard-live-dot {
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: #198065;
+    flex-shrink: 0;
+}
+
+[aria-busy="true"] .dashboard-live-dot,
+.dashboard-stale .dashboard-live-dot {
+    background: #a06513;
+}
+
+.admin-dashboard-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 1.5rem;
+}
+
+.dashboard-metric {
+    border-top: 3px solid #b6cedf;
+    margin: 0;
+}
+
+.dashboard-metric-online {
+    border-top-color: #198065;
+}
+
+.dashboard-metric-alert {
+    border-top-color: #b57319;
+}
+
+.dashboard-metric-label {
+    color: var(--portal-muted);
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.dashboard-metric-label i {
+    margin-right: .3rem;
+}
+
+.dashboard-metric-value {
+    margin: .6rem 0;
+    font-size: clamp(2rem, 3vw, 3rem);
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -.04em;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-metric-note {
+    font-size: .8125rem;
+    color: var(--portal-muted);
+    margin-bottom: .85rem;
+}
+
+.dashboard-metric a {
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.admin-dashboard-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.5rem;
+}
+
+.dashboard-period {
+    font-size: .75rem;
+    border: 1px solid var(--portal-border);
+    padding: .2rem .65rem;
+    border-radius: 1rem;
+    white-space: nowrap;
+}
+
+.dashboard-activity-totals {
+    display: flex;
+    gap: 2rem;
+    margin-bottom: 1.75rem;
+}
+
+.dashboard-activity-totals strong,
+.dashboard-activity-totals span {
+    display: block;
+}
+
+.dashboard-activity-totals strong {
+    font-size: 1.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-activity-totals span,
+.dashboard-chart-legend {
+    font-size: .8125rem;
+    color: var(--portal-muted);
+}
+
+.dashboard-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+}
+
+.dashboard-chart-legend i {
+    display: inline-block;
+    width: .65rem;
+    height: .65rem;
+    border-radius: 2px;
+    margin-right: .3rem;
+}
+
+.legend-signins,
+.dashboard-bar-signIns {
+    background: #147db2;
+}
+
+.legend-failures,
+.dashboard-bar-failedChecks {
+    background: repeating-linear-gradient(135deg, #b76a14, #b76a14 3px, #db9c49 3px, #db9c49 5px);
+}
+
+.dashboard-chart {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: .5rem;
+    padding-top: 1rem;
+    margin: 0 0 1.25rem;
+    min-height: 15rem;
+}
+
+.dashboard-chart-day {
+    min-width: 0;
+    text-align: center;
+    font-size: .7rem;
+    color: var(--portal-muted);
+}
+
+.dashboard-chart-bars {
+    height: 12rem;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 .2rem;
+    border-bottom: 1px solid var(--portal-border);
+    background: repeating-linear-gradient(to top, transparent, transparent calc(25% - 1px), #edf1f6 calc(25% - 1px), #edf1f6 25%);
+    margin-bottom: .5rem;
+}
+
+.dashboard-chart-bar {
+    width: 40%;
+    max-width: 1.8rem;
+    border-radius: 4px 4px 0 0;
+}
+
+.dashboard-chart-data summary {
+    font-size: .8125rem;
+    cursor: pointer;
+    color: var(--portal-accent);
+}
+
+.dashboard-footnote {
+    color: var(--portal-muted);
+    font-size: .75rem;
+    margin: 1.25rem 0 0;
+}
+
+.dashboard-subtitle {
+    font-size: .75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--portal-muted);
+    margin-bottom: .65rem;
+}
+
+.dashboard-health-list {
+    margin: 0;
+}
+
+.dashboard-health-list > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: .45rem 0;
+    border-bottom: 1px solid #edf1f6;
+    font-size: .8125rem;
+}
+
+.dashboard-health-list dt {
+    font-weight: 400;
+}
+
+.dashboard-health-list dd {
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    margin: 0;
+}
+
+.dashboard-check-toggle {
+    font-size: .8125rem;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.dashboard-check {
+    border: 1px solid var(--portal-border);
+    border-left: 3px solid #096caa;
+    border-radius: .5rem;
+    padding: 1rem 1.25rem;
+    margin-bottom: .75rem;
+}
+
+.dashboard-check h3 {
+    font-size: .875rem;
+    margin: 0 0 .3rem;
+}
+
+.dashboard-check p {
+    margin: 0;
+    font-size: .8125rem;
+    color: var(--portal-muted);
+    max-width: 75ch;
+}
+
+.dashboard-check-status {
+    flex-shrink: 0;
+    min-width: 7rem;
+    text-align: right;
+}
+
+.dashboard-check-status strong {
+    display: block;
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-check-priority {
+    color: #096caa;
+    font-size: .6875rem;
+    font-weight: 700;
+}
+
+.dashboard-check-danger { border-left-color: #b33939; }
+.dashboard-check-danger .dashboard-check-priority { color: #a32828; }
+.dashboard-check-warning { border-left-color: #b57319; }
+.dashboard-check-warning .dashboard-check-priority { color: #8b570b; }
+.dashboard-check-passing { border-left-color: #198065; }
+.dashboard-check-passing .dashboard-check-priority { color: #176c55; }
+
+@media (max-width: 1350px) {
+    .admin-dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+    .admin-dashboard-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+@media (max-width: 575px) {
+    .admin-dashboard-metrics { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+    .dashboard-section-heading { align-items: flex-start; flex-direction: column; }
+    .dashboard-check { padding: .85rem; gap: .75rem; flex-direction: column; align-items: stretch; }
+    .dashboard-check-status { display: flex; justify-content: space-between; align-items: center; min-width: 0; text-align: left; }
+    .dashboard-period { display: none; }
+    .dashboard-activity-totals { gap: 1rem; }
+    .dashboard-chart { gap: .2rem; }
+    .dashboard-chart-day { font-size: .625rem; }
+}

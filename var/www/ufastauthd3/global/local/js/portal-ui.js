@@ -182,7 +182,8 @@
 
     /** @brief Mark the current route independently of page-specific inline styling. */
     function updateNavigation() {
-        const path = window.location.pathname.replace(/\/$/, '').replace(/\.html$/, '');
+        const route = window.location.pathname.replace(/\/$/, '').replace(/\.html$/, '');
+        const path = route === '' || route === '/index' ? '/' : route;
         const eyebrow = document.querySelector('.page-eyebrow');
         document.querySelectorAll('#menux a').forEach(function (link) {
             const active = link.getAttribute('href') === path;

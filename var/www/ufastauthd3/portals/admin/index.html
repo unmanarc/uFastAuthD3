@@ -3,8 +3,122 @@
 {{#render[/includes/inc.navigation.html]!}}
 {{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 <script>
-    document.getElementById("apptitle").innerHTML = "Unmanarc's Fast Authentication Daemon";
-    document.location = "/accounts";
+    document.getElementById("apptitle").textContent = "Dashboard";
+    document.getElementById("pageDescription").textContent = "A live overview of your accounts, sign-in activity and security priorities.";
 </script>
+<link href="assets/css/dashboard.css" rel="stylesheet">
+
+<div id="adminDashboard" aria-busy="true">
+    <div class="dashboard-toolbar">
+        <div class="dashboard-freshness" role="status" aria-live="polite">
+            <span class="dashboard-live-dot" aria-hidden="true"></span>
+            <span id="dashboardUpdated">Loading statistics…</span>
+        </div>
+        <button id="refreshDashboard" type="button" class="btn btn-outline-primary btn-sm" disabled>
+            <i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh
+        </button>
+    </div>
+    <div id="dashboardError" class="alert alert-danger" role="alert" hidden></div>
+    <noscript><div class="alert alert-warning">Enable JavaScript to load dashboard statistics.</div></noscript>
+
+    <div class="admin-dashboard-metrics">
+        <article class="card dashboard-metric">
+            <div class="card-body">
+                <div class="dashboard-metric-label"><i class="fa-solid fa-users" aria-hidden="true"></i> Total accounts</div>
+                <p class="dashboard-metric-value" data-metric="accounts.total">—</p>
+                <p class="dashboard-metric-note"><span data-metric="accounts.newLast7Days">—</span> created in the last 7 days</p>
+                <a href="/accounts">Manage accounts <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+            </div>
+        </article>
+        <article class="card dashboard-metric dashboard-metric-online">
+            <div class="card-body">
+                <div class="dashboard-metric-label"><i class="fa-solid fa-signal" aria-hidden="true"></i> Accounts online now</div>
+                <p class="dashboard-metric-value" data-metric="sessions.onlineAccounts">—</p>
+                <p class="dashboard-metric-note"><span data-metric="sessions.active">—</span> active sessions · <span data-metric="sessions.idle">—</span> idle</p>
+                <span class="small text-muted">Unique accounts with valid access and refresh tokens</span>
+            </div>
+        </article>
+        <article class="card dashboard-metric">
+            <div class="card-body">
+                <div class="dashboard-metric-label"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Applications</div>
+                <p class="dashboard-metric-value" data-metric="configuration.applications">—</p>
+                <p class="dashboard-metric-note"><span data-metric="configuration.schemes">—</span> authentication schemes · <span data-metric="configuration.slots">—</span> slots</p>
+                <a href="/applications">Manage applications <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+            </div>
+        </article>
+        <article class="card dashboard-metric" id="securityMetric">
+            <div class="card-body">
+                <div class="dashboard-metric-label"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security checks to review</div>
+                <p class="dashboard-metric-value" id="dashboardFindingCount">—</p>
+                <p class="dashboard-metric-note" id="dashboardFindingSummary">Checking configured security rules…</p>
+                <a href="#securityReview">Review priorities <i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
+            </div>
+        </article>
+    </div>
+
+    <div class="admin-dashboard-columns">
+        <section class="card" aria-labelledby="activityTitle">
+            <div class="card-header dashboard-section-heading">
+                <div><h2 id="activityTitle">Sign-in activity</h2><p class="text-muted mb-0 small">Last 7 calendar days · UTC</p></div>
+                <span class="dashboard-period">Today included</span>
+            </div>
+            <div class="card-body">
+                <div class="dashboard-activity-totals">
+                    <div><strong data-metric="activity.signInsLast24Hours">—</strong><span>Sign-ins in 24 hours</span></div>
+                    <div><strong data-metric="activity.failedChecksLast24Hours">—</strong><span>Failed credential checks in 24 hours</span></div>
+                </div>
+                <div class="dashboard-chart-legend"><span><i class="legend-signins" aria-hidden="true"></i> Sign-ins</span><span><i class="legend-failures" aria-hidden="true"></i> Failed checks</span></div>
+                <div id="dashboardActivityChart" class="dashboard-chart" aria-hidden="true"></div>
+                <p id="dashboardActivityEmpty" class="small text-muted" hidden>No sign-ins or failed checks recorded in this period.</p>
+                <details class="dashboard-chart-data">
+                    <summary>View daily counts</summary>
+                    <table class="table table-sm mt-3">
+                        <caption class="visually-hidden">Daily sign-ins and failed credential checks in UTC</caption>
+                        <thead><tr><th scope="col">Date (UTC)</th><th scope="col">Sign-ins</th><th scope="col">Failed checks</th></tr></thead>
+                        <tbody id="dashboardActivityRows"></tbody>
+                    </table>
+                </details>
+                <p class="dashboard-footnote">Sign-ins count newly created sessions. Failed checks count unsuccessful credential validations, including locked or disabled accounts; they are not unique people.</p>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="accountHealthTitle">
+            <div class="card-header"><h2 id="accountHealthTitle">Account & credential health</h2></div>
+            <div class="card-body">
+                <h3 class="dashboard-subtitle">Account status</h3>
+                <dl class="dashboard-health-list">
+                    <div><dt>Administrators</dt><dd data-metric="accounts.administrators">—</dd></div>
+                    <div><dt>Disabled accounts</dt><dd data-metric="accounts.disabled">—</dd></div>
+                    <div><dt>Blocked accounts</dt><dd data-metric="accounts.blocked">—</dd></div>
+                    <div><dt>Awaiting confirmation</dt><dd data-metric="accounts.unconfirmed">—</dd></div>
+                    <div><dt>Expired accounts</dt><dd data-metric="accounts.expired">—</dd></div>
+                    <div><dt>Never signed in</dt><dd data-metric="accounts.neverSignedIn">—</dd></div>
+                </dl>
+                <h3 class="dashboard-subtitle mt-4">Stored credentials</h3>
+                <dl class="dashboard-health-list">
+                    <div><dt>Total secrets</dt><dd data-metric="credentials.total">—</dd></div>
+                    <div><dt>Expired secrets</dt><dd data-metric="credentials.expired">—</dd></div>
+                    <div><dt>Expiring within 7 days</dt><dd data-metric="credentials.expiringSoon">—</dd></div>
+                    <div><dt>Locked credentials</dt><dd data-metric="credentials.locked">—</dd></div>
+                    <div><dt>Mandatory changes pending</dt><dd data-metric="credentials.mustChange">—</dd></div>
+                </dl>
+                <p class="dashboard-footnote">Status counts can overlap. Idle sessions have an expired access token and a valid refresh token.</p>
+            </div>
+        </section>
+    </div>
+
+    <section class="card" id="securityReview" aria-labelledby="securityReviewTitle">
+        <div class="card-header dashboard-section-heading">
+            <div><h2 id="securityReviewTitle">Security review</h2><p class="text-muted mb-0 small">Prioritized checks with a next step for each finding</p></div>
+            <label class="dashboard-check-toggle"><input class="form-check-input" type="checkbox" id="showPassingChecks"> Show passing checks</label>
+        </div>
+        <div class="card-body">
+            <p id="dashboardSecurityStatus" role="status">Waiting for security checks…</p>
+            <div id="dashboardSecurityChecks" class="dashboard-checks"></div>
+            <p class="dashboard-footnote mb-0">Counts refer to the accounts, credentials, slots, schemes or applications described in each check. A record may appear in several checks. These checks cover stored identity settings, not a full infrastructure audit.</p>
+        </div>
+    </section>
+</div>
+<script src="assets/js/dashboard.js"></script>
 {{#render[/includes/inc.layout.leftpanel.footer.html]!}}
 {{#render[/includes/inc.main.footer.html]!}}
