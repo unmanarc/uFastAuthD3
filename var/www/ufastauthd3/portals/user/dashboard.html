@@ -1,46 +1,43 @@
 <!--<%include:/includes/inc.main.header.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.header.html%>-->
-<!--<%include:/includes/inc.links.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.middle.html%>-->
 <script>
-  document.getElementById("apptitle").innerHTML = "My Account ► Dashboard";
-  document.getElementById("menu-dashboard").style.color = "white";
+  document.getElementById("apptitle").textContent = "Account overview";
+  document.getElementById("pageDescription").textContent = "Review your account security, active sessions, and recent activity.";
 </script>
 
 <!-- Dashboard Stats Cards -->
-<div class="row mb-4">
-  <!-- Last Login → Success/Green -->
-  <div class="col-md-3">
-    <div class="card text-white bg-success mb-3">
+<div class="row g-3 mb-4 dashboard-stats">
+  <!-- Most recent sign-in -->
+  <div class="col-6 col-xl-3">
+    <div class="card">
       <div class="card-body">
-        <h5 class="card-title"><i class="fa-solid fa-clock"></i> Last Login</h5>
+        <h2 class="card-title"><i class="fa-solid fa-clock"></i> Last Login</h2>
         <p class="card-text display-7" id="dashboardLastLogin">-</p>
       </div>
     </div>
   </div>
-  <!-- Active Sessions → Info/Cyan -->
-  <div class="col-md-3">
-    <div class="card text-white bg-info mb-3">
+  <!-- Current sessions -->
+  <div class="col-6 col-xl-3">
+    <div class="card">
       <div class="card-body">
-        <h5 class="card-title"><i class="fa-solid fa-laptop"></i> Active Sessions</h5>
+        <h2 class="card-title"><i class="fa-solid fa-laptop"></i> Active Sessions</h2>
         <p class="card-text display-7" id="dashboardActiveSessions">-</p>
       </div>
     </div>
   </div>
-  <!-- Password Slots → Primary/Blue -->
-  <div class="col-md-3">
-    <div class="card text-white bg-primary mb-3">
+  <!-- Configured credentials -->
+  <div class="col-6 col-xl-3">
+    <div class="card">
       <div class="card-body">
-        <h5 class="card-title"><i class="fa-solid fa-key"></i> Password Slots</h5>
+        <h2 class="card-title"><i class="fa-solid fa-key"></i> Password Slots</h2>
         <p class="card-text display-7" id="dashboardPasswordSlots">-</p>
       </div>
     </div>
   </div>
-  <!-- Applications Assigned → Secondary/Gray -->
-  <div class="col-md-3">
-    <div class="card text-white bg-secondary mb-3">
+  <!-- Accessible applications -->
+  <div class="col-6 col-xl-3">
+    <div class="card">
       <div class="card-body">
-        <h5 class="card-title"><i class="fa-solid fa-th-list"></i> Applications Assigned</h5>
+        <h2 class="card-title"><i class="fa-solid fa-th-list"></i> Applications Assigned</h2>
         <p class="card-text display-7" id="dashboardApplicationsAssigned">-</p>
       </div>
     </div>
@@ -48,28 +45,25 @@
 </div>
 
 <!-- Quick Actions -->
-<div class="card-body d-flex justify-content-end">
+<div class="activity-switcher" role="group" aria-label="Activity view">
   <div class="d-flex flex-wrap gap-2">
-    <!-- Botón 1 -->
+    <!-- Session view -->
     <button type="button" class="btn btn-outline-primary active" id="btnSessions" onclick="switchView('sessions')">
-      <i class="fa-solid fa-laptop"></i> View Session Activity
+      <i class="fa-solid fa-laptop"></i> Session activity
     </button>
-    <!-- Botón 2 -->
+    <!-- Password view -->
     <button type="button" class="btn btn-outline-secondary" id="btnPassword" onclick="switchView('password')">
-      <i class="fa-solid fa-file-lines"></i> View Password Activity
+      <i class="fa-solid fa-file-lines"></i> Password activity
     </button>
   </div>
 </div>
-
-<br>
-
 
 <!-- Recent Session Activity -->
 <div class="row mb-4" id="sessionActivitySection">
   <div class="col-md-12">
     <div class="card">
       <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="fa-solid fa-clock-rotate-left"></i> Recent Session Activity</h5>
+        <h2 class="h5 mb-0"><i class="fa-solid fa-clock-rotate-left"></i> Recent Session Activity</h2>
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="dashboardRefreshActivity()">
           <i class="fa-solid fa-arrows-rotate"></i> Refresh
         </button>
@@ -97,7 +91,7 @@
   <div class="col-md-12">
     <div class="card">
       <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="fa-solid fa-clock-rotate-left"></i> Recent Password Activity</h5>
+        <h2 class="h5 mb-0"><i class="fa-solid fa-clock-rotate-left"></i> Recent Password Activity</h2>
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="dashboardRefreshActivity()">
           <i class="fa-solid fa-arrows-rotate"></i> Refresh
         </button>
@@ -333,15 +327,17 @@
 
 
   function switchView(view) {
-    // 1. Resetear estilos de botones
+    // Reset the activity switcher before selecting a view.
     $('#btnSessions, #btnPassword').removeClass('active bg-primary text-white bg-secondary text-white');
     $('#btnSessions').addClass('btn-outline-primary');
     $('#btnPassword').addClass('btn-outline-secondary');
 
-    // 2. Ocultar ambas secciones
+    // Hide both activity sections.
     $('#sessionActivitySection, #passwordActivitySection').addClass('d-none');
 
-    // 3. Mostrar la seleccionada y activar botón
+    // Show the selected section and communicate its state to assistive technology.
+    $("#btnSessions").attr("aria-pressed", view === "sessions");
+    $("#btnPassword").attr("aria-pressed", view === "password");
     if (view === 'sessions') {
       $('#sessionActivitySection').removeClass('d-none');
       $('#btnSessions').removeClass('btn-outline-primary').addClass('active bg-primary text-white');
@@ -350,7 +346,7 @@
       $('#btnPassword').removeClass('btn-outline-secondary').addClass('active bg-secondary text-white');
     }
 
-    // 4. Forzar redibujado de DataTable (crucial al mostrar contenedores ocultos)
+    // Adjust table columns after revealing a previously hidden section.
     setTimeout(() => {
       if (view === 'sessions' && $.fn.DataTable.isDataTable('#accountSessions')) {
         accountSessions.columns.adjust().draw(false);
@@ -363,9 +359,8 @@
 
   $(document).ready(function () {
     loadDashboard();
-    switchView('sessions'); // Carga Session Activity por defecto
+    switchView('sessions'); // Show session activity initially.
 
   });
 </script>
-<!--<%include:/includes/inc.layout.leftpanel.footer.html%>-->
 <!--<%include:/includes/inc.main.footer.html%>-->

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" class="h-100" data-bs-theme="auto">
+<html lang="en" class="h-100" data-bs-theme="light">
 
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="">
+    <meta name="description" content="Manage your identity, applications, and account security with uFastAuthD3.">
     <meta name="author" content="">
     <title>uFastAuthD3 Authentication Server</title>
 
@@ -27,15 +27,14 @@
     <link rel="stylesheet" href="assets/css/solid.min.css">
 
     <!-- Local assets -->
-    <link href="assets/css/sticky-footer.css" rel="stylesheet" type="text/css">
-    <link href="assets/css/progress.css" rel="stylesheet" type="text/css">
-    <link href="assets/css/select.css" rel="stylesheet" type="text/css">
 
     <!-- imported auth assets: -->
     <script src="auth/assets/js/auth.js"></script>
     
     <script src="assets/js/main.js" type="text/javascript"></script>
     <link rel="stylesheet" href="local/css/colors.css">
+    <link rel="stylesheet" href="local/css/interface.css">
+    <script src="local/js/portal-ui.js"></script>
     <!-- <script src="assets/js/passwd.js" type="text/javascript"></script> -->
     <!-- <script src="assets/js/validations.js" type="text/javascript"></script>
      -->
@@ -43,37 +42,36 @@
 
 <!--<%jvar/softwareVersion:softwareVersion%>-->
 
-<body onload="javascript:ajaxLoadInfo();" class="d-flex flex-column h-100">
-    <header>
-        <nav class="navbar navbar-expand-md navbar-dark bg-black fixed-top">
+<body onload="ajaxLoadInfo();" class="portal-page d-flex flex-column min-vh-100" data-portal="user">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="portal-header">
+        <nav class="navbar navbar-dark" aria-label="Account navigation">
             <div class="container-fluid">
-                <a class="navbar-brand" href="/"><img src="local/images/logo-c.png" height="32" /></a>
-
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
-                    aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
-                    <ul class="navbar-nav ml-auto">
-                        <li class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle" href="#" id="dropdown01" data-bs-toggle="dropdown"
-                                aria-haspopup="true" aria-expanded="false" style="color:white;">
-                                <i class="fa-solid fa-circle-user"></i> My Profile ( <strong><span id="welcome"
-                                        style="color:#2eabee;">Welcome</span></strong> )
-                            </a>
-                            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="dropdown01">
-                                <li><a class="dropdown-item" onclick="javascript:logout()"><i
-                                            class="fa-solid fa-right-from-bracket"></i> Sign Out</a></li>
-                            </ul>
-                        </li>
-                    </ul>
+                <a class="navbar-brand" href="/" aria-label="uFastAuthD3 home">
+                    <img src="local/images/logo-transparent.png" height="32" alt="uFastAuthD3">
+                    <span class="portal-brand-label">My account</span>
+                </a>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="btn sidebar-toggle d-lg-none" type="button" data-bs-toggle="collapse"
+                        data-bs-target="#portalSidebar" aria-controls="portalSidebar" aria-expanded="false">
+                        <i class="fa-solid fa-bars" aria-hidden="true"></i> Menu
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn profile-toggle dropdown-toggle" type="button" id="profileMenu"
+                            data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fa-solid fa-circle-user" aria-hidden="true"></i>
+                            <span id="welcome">My account</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="profileMenu">
+                            <li><button class="dropdown-item" type="button" onclick="logout()">
+                                <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sign out</button></li>
+                        </ul>
+                    </div>
                 </div>
             </div>
         </nav>
     </header>
-
-    <main role="main" style="padding-top: 68px" class="flex-shrink-0">
-        <center>
-            <h4 style="color: black; text-shadow: 1px 1px 2px lightgray;" id="apptitle"> Unmanarc's Fast Authentication Daemon v3 </h4>
-        </center>
-        <hr>
+    <main id="main-content" class="portal-main flex-grow-1" tabindex="-1">
+<!--<%include:/includes/inc.layout.leftpanel.header.html%>-->
+<!--<%include:/includes/inc.links.html%>-->
+<!--<%include:/includes/inc.layout.leftpanel.middle.html%>-->

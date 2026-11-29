@@ -1,10 +1,7 @@
 <!--<%include:/includes/inc.main.header.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.header.html%>-->
-<!--<%include:/includes/inc.links.html%>-->
-<!--<%include:/includes/inc.layout.leftpanel.middle.html%>-->
 <script>
-  document.getElementById("apptitle").innerHTML = "My Account ► Profile";
-  document.getElementById("menu-profile").style.color = "white";
+  document.getElementById("apptitle").textContent = "Personal information";
+  document.getElementById("pageDescription").textContent = "Review your profile and keep your account details up to date.";
 
 
   function displayUpdateFunction() {
@@ -19,16 +16,17 @@
 
 <div class="card">
   <div class="card-header">
-    <h5 class="mb-0"><i class="fa-solid fa-user-circle"></i> Personal Information</h5>
+    <h2 class="h5 mb-0"><i class="fa-solid fa-user-circle"></i> Personal Information</h2>
   </div>
   <div class="card-body">
     <table width="100%" style="border-spacing: 10px; border-collapse: separate;" id="detailsTable">
       <!-- Dynamic fields will be inserted here -->
     </table>
 
-    <!-- Botones de acción -->
+    <!-- Editable fields reveal the save and discard actions. -->
     <div class="d-flex justify-content-end gap-2 mt-3">
       <div id="modifyButtons" style="display: none;">
+        <p class="text-muted mb-2" role="status">You have unsaved changes.</p>
         <button type="button" class="btn btn-dark" onclick="realoadAccountDetails()">Discard Changes</button>
         <button type="button" class="btn btn-primary" onclick="modifyAccountDetails()">Update Account Details</button>
       </div>
@@ -63,7 +61,7 @@
               var char = String.fromCharCode(parseInt(hex, 16));
               fieldName = char + fieldName;
             }
-            var value = $input.val();
+            var value = portalUI.readAccountFieldValue($input[0]);
 
             // Validate regex if available
             if (window.fieldRegexpMap && window.fieldRegexpMap[fieldName]) {
@@ -140,7 +138,7 @@
           let inputField = '';
           const fieldName = field.name;
           const fieldType = field.type;
-          const fieldDescription = field.description || '';
+          const fieldDescription = field.description || fieldName;
           const encodedFieldName = unescape(encodeURIComponent(fieldName)).split('').map(char => char.charCodeAt(0).toString(16).padStart(2, '0')).join('');
 
           // Safely read canUserEdit (defaults to true if missing or undefined)
@@ -171,7 +169,7 @@
           }
           const row = `
             <tr>
-              <td align="right"><span id='desc-${encodedFieldName}'></span>: &nbsp;</td>
+              <td align="right"><label for='${encodedFieldName}' id='desc-${encodedFieldName}'></label></td>
               <td align="left">${inputField}</td>
             </tr>
           `;
@@ -183,7 +181,7 @@
         response.forEach(function (field) 
         {
           const fieldName = field.name;
-          const fieldDescription = field.description || '';
+          const fieldDescription = field.description || fieldName;
           const value = field.value;
           const fieldType = field.type;
           const fieldRegexp = field.regexpValidator || '';
@@ -239,12 +237,14 @@
             }
           }
 
-          if (value === null || value === undefined) return;
+          if (value === null || value === undefined) {
+            return;
+          }
           if (inputElement.length > 0) 
           {
             if (fieldType === 'CHECKBOX') 
             {
-              inputElement.prop('checked', value);
+              inputElement.prop('checked', portalUI.parseBooleanField(value));
             } 
             else 
             {
@@ -261,5 +261,4 @@
     loadProfile();
   });
 </script>
-<!--<%include:/includes/inc.layout.leftpanel.footer.html%>-->
 <!--<%include:/includes/inc.main.footer.html%>-->
