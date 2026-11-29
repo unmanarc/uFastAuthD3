@@ -1,4 +1,5 @@
 #include "identitymanager_db.h"
+#include "accountimage.h"
 #include "ds_security_events.h"
 #include "globals.h"
 #include <Mantids30/Core/Memory/a_int32.h>
@@ -531,6 +532,16 @@ bool IdentityManager_DB::initializeDatabase()
         }
     }
 
+    if (success)
+    {
+        // Install once, preserving administrator changes on subsequent starts.
+        const auto photo = AccountImage::defaultField();
+        success = m_sqlConnector->qExecuteEx(
+            "INSERT OR IGNORE INTO iam.accountDetailFields "
+            "(fieldName,fieldDescription,fieldType,isOptionalField,isUnique,isLoginIdentifier,jsonExtendedAttribs,orderPriority) "
+            "VALUES ('PROFILE_IMAGE','Profile photo','IMAGE',1,0,0,:attributes,-1);",
+            {{":attributes", MAKE_VAR(STRING, DataFormat::JSON::toString(photo.extendedAttributes))}});
+    }
     return success;
 }
 

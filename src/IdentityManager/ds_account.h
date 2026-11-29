@@ -15,7 +15,8 @@ enum class AccountDetailsToShow : uint8_t
     SEARCH,
     COLUMNVIEW,
     APISYNC,
-    TOKEN
+    TOKEN,
+    IDENTITY // Text-only identity presentation, including authenticated login display names.
 };
 
 struct AccountDetailFieldValue
@@ -120,7 +121,8 @@ struct UpdateAccountDetailFieldValuesResult
         INVALID_FIELD = 3,                  // One or more field names do not exist.
         PERMISSION_DENIED = 4,              // User lacks permission to edit one or more fields.
         REGEX_VALIDATION_FAILED = 5,        // One or more values failed regex validation.
-        DB_ERROR = 6                        // Database error occurred.
+        DB_ERROR = 6,                       // Database error occurred.
+        IMAGE_VALIDATION_FAILED = 7         // Invalid raster data or image policy violation.
     };
 
     Status status = Status::SUCCESS;

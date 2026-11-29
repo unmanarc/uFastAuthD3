@@ -1,5 +1,6 @@
 #include "IdentityManager/identitymanager.h"
 #include "identitymanager_db.h"
+#include "accountimage.h"
 #include <Mantids30/DataFormat/JSON/json.h>
 
 #include <Mantids30/DB/Common/transaction.h>
@@ -97,7 +98,10 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::js
             {
                 // Return the same optional attribute structure as the individual field endpoint.
                 boost::json::value extendedAttributes;
-                DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), extendedAttributes);
+                if (!jsonExtendedAttribsText.isNull())
+                {
+                    DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), extendedAttributes);
+                }
                 boost::json::object row{
                     {"fieldName",         fieldName.toJSON()},
                     {"fieldDescription",  fieldDescription.toJSON()},
@@ -122,7 +126,7 @@ bool IdentityManager_DB::Accounts_DB::createAccountDetailField(const ClientDetai
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     // Invalid condition.
-    if (details.isLoginIdentifier && !details.isUnique)
+    if ((details.isLoginIdentifier && !details.isUnique) || !AccountImage::validDefinition(details))
     {
         return false;
     }
@@ -273,7 +277,7 @@ IdentityManager::Accounts::UpdateAccountDetailFieldResult IdentityManager_DB::Ac
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     // Invalid condition.
-    if (details.isLoginIdentifier && !details.isUnique)
+    if ((details.isLoginIdentifier && !details.isUnique) || !AccountImage::validDefinition(details))
     {
         return UpdateAccountDetailFieldResult::FIELD_NOT_FOUND;
     }
@@ -599,6 +603,13 @@ UpdateAccountDetailFieldValuesResult IdentityManager_DB::Accounts_DB::updateAcco
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
     DB::Common::Transaction tg(*_parent->m_sqlConnector);
 
+    if (!tg.isValid())
+    {
+        UpdateAccountDetailFieldValuesResult result;
+        result.status = UpdateAccountDetailFieldValuesResult::Status::DB_ERROR;
+        return result;
+    }
+
     UpdateAccountDetailFieldValuesResult result = _updateAccountDetailFieldValues(clientDetails, performedBy, accountUUID, inputFieldValues, isAdmin);
     if (result.status == UpdateAccountDetailFieldValuesResult::Status::SUCCESS)
     {
@@ -636,7 +647,10 @@ std::map<std::string, AccountDetailField> IdentityManager_DB::Accounts_DB::_list
         while (i->step())
         {
             boost::json::value result;
-            DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), result);
+            if (!jsonExtendedAttribsText.isNull())
+            {
+                DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), result);
+            }
 
             AccountDetailField field;
             field.description = fieldDescription.getValue();
@@ -675,6 +689,17 @@ UpdateAccountDetailFieldValuesResult IdentityManager_DB::Accounts_DB::_updateAcc
         {
             result.status = UpdateAccountDetailFieldValuesResult::Status::PERMISSION_DENIED;
             return result;
+        }
+
+        if (dbFieldsScheme[fieldName].fieldType == "IMAGE")
+        {
+            // Validate every submitted image against its current policy before any database mutation.
+            if (!AccountImage::validate(fieldValue, dbFieldsScheme[fieldName].extendedAttributes))
+            {
+                result.status = UpdateAccountDetailFieldValuesResult::Status::IMAGE_VALIDATION_FAILED;
+                return result;
+            }
+            continue;
         }
 
         std::string regexpValidator = std::string(dbFieldsScheme[fieldName].getRegexpValidatorText());
@@ -760,36 +785,24 @@ UpdateAccountDetailFieldValuesResult IdentityManager_DB::Accounts_DB::_updateAcc
         return result;
     }
 
-    // Delete all the fields that are going to be replaced.
-    if (isAdmin)
+    // Image removal is explicit: preserve omitted images, including fields hidden by policy.
+    // Retain the existing replacement semantics for non-image account details.
+    for (const auto &[fieldName, field] : dbFieldsScheme)
     {
-        _parent->m_sqlConnector->qExecuteEx("DELETE FROM iam.accountDetailValues WHERE `f_accountUUID` = :accountUUID;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}});
-    }
-    else
-    {
-        std::set<std::string> editableFields;
-        for (const auto &field : dbFieldsScheme)
+        if ((!isAdmin && !field.canUserEdit()) || (field.fieldType == "IMAGE" && !inputFieldValues.count(fieldName)))
         {
-            if ((field.second.canUserEdit() && !isAdmin) || isAdmin)
-            {
-                editableFields.insert(field.first);
-            }
+            continue;
         }
-
-        for (const std::string &fieldName : editableFields)
+        if (!_parent->m_sqlConnector->qExecuteEx(
+            "DELETE FROM iam.accountDetailValues WHERE f_accountUUID=:account AND f_fieldName=:field;",
+            {{":account", MAKE_VAR(STRING, accountUUID)}, {":field", MAKE_VAR(STRING, fieldName)}}))
         {
-            std::string sql = "DELETE FROM iam.accountDetailValues WHERE `f_accountUUID` = :account AND `f_fieldName` = :field;";
-            std::map<std::string, std::shared_ptr<Mantids30::Core::Memory::Abstract::Var>> params;
-            params[":account"] = MAKE_VAR(STRING, accountUUID);
-            params[":field"] = MAKE_VAR(STRING, fieldName);
-            if (!_parent->m_sqlConnector->qExecuteEx(sql, params))
-            {
-                // Maybe the field does not exist yet...
-            }
+            result.status = UpdateAccountDetailFieldValuesResult::Status::DB_ERROR;
+            return result;
         }
     }
 
-    // Insert all the fields to the database.
+    // All validation completed successfully; store the original accepted field values.
     for (const auto &[fieldName, fieldValue] : inputFieldValues)
     {
         if (dbFieldsScheme.find(fieldName) != dbFieldsScheme.end())
@@ -822,11 +835,13 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
                              FROM iam.accountDetailFields vadf
                              LEFT JOIN iam.accountDetailValues vadv ON vadf.fieldName = vadv.f_fieldName
                              AND vadv.f_accountUUID = :accountUUID
+                             WHERE (:includeImages = 1 OR vadf.fieldType != 'IMAGE')
                              ORDER BY vadf.orderPriority ASC
                          )";
 
     std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect(query,
-                                                                {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
+                                                                {{":accountUUID", MAKE_VAR(STRING, accountUUID)},
+                                                                 {":includeImages", MAKE_VAR(BOOL, detailsToShow == AccountDetailsToShow::ALL || detailsToShow == AccountDetailsToShow::APISYNC)}},
                                                                 {&fieldName, &fieldDescription, &fieldType, &jsonExtendedAttribsText, &orderPriority, &value});
 
     if (i && i->isSuccessful())
@@ -834,7 +849,10 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
         while (i->step())
         {
             boost::json::value extendedAttributes;
-            DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), extendedAttributes);
+            if (!jsonExtendedAttribsText.isNull())
+            {
+                DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), extendedAttributes);
+            }
 
             bool visible = false;
 
@@ -852,6 +870,7 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
             case AccountDetailsToShow::APISYNC:
                 visible = DataFormat::JSON::ASBOOL(DataFormat::JSON::MEMBER_OR_NULL(extendedAttributes, "visibility"), "includeInAPISync", false);
                 break;
+            case AccountDetailsToShow::IDENTITY:
             case AccountDetailsToShow::ALL:
             default:
                 // no additional filter for ALL
@@ -860,6 +879,13 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
             }
 
             visible &= DataFormat::JSON::ASBOOL(DataFormat::JSON::MEMBER_OR_NULL(extendedAttributes, "security"), "canUserView", false);
+
+            // Images never travel in tokens or searchable identity data, even with legacy flags.
+            if (fieldType.getValue() == "IMAGE" && (detailsToShow == AccountDetailsToShow::TOKEN
+                || detailsToShow == AccountDetailsToShow::SEARCH || detailsToShow == AccountDetailsToShow::COLUMNVIEW))
+            {
+                visible = false;
+            }
 
             if (visible)
             {

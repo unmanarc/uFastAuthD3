@@ -241,12 +241,16 @@ std::string IdentityManager_DB::Accounts_DB::getAccountDisplayName(std::string_v
     std::string userDisplayFormat = Globals::pConfig.get<std::string>("UserInfo.DisplayFormat", "{{USERNAME}}");
 
     // Get account detail field values for template substitution
-    std::map<std::string, AccountDetailFieldValue> detailFieldValues = getAccountDetailFieldValues(accountUUID, AccountDetailsToShow::ALL);
+    std::map<std::string, AccountDetailFieldValue> detailFieldValues = getAccountDetailFieldValues(accountUUID, AccountDetailsToShow::IDENTITY);
 
     // Build a map of field name -> value for regex replacement
     std::map<std::string, std::string> fieldValuesMap;
     for (const auto &[fieldName, fieldValue] : detailFieldValues)
     {
+        if (fieldValue.fieldType == "IMAGE")
+        {
+            continue; // Binary presentation data must never become a login display name.
+        }
         if (fieldValue.value.has_value())
         {
             fieldValuesMap[fieldName] = fieldValue.value.value();
@@ -756,7 +760,7 @@ std::optional<std::string> IdentityManager_DB::Accounts_DB::getAccountUUIDByAcco
             SELECT vadv.f_accountUUID
             FROM iam.accountDetailValues vadv
             INNER JOIN iam.accountDetailFields vadf ON vadf.fieldName = vadv.f_fieldName
-            WHERE vadf.isLoginIdentifier = 1
+            WHERE vadf.isLoginIdentifier = 1 AND vadf.fieldType != 'IMAGE'
               AND vadv.value = :accountName
             LIMIT 1
         )",
@@ -787,7 +791,7 @@ std::set<std::string> IdentityManager_DB::Accounts_DB::getAccountNamesByAccountU
             SELECT vadv.value
             FROM iam.accountDetailValues vadv
             INNER JOIN iam.accountDetailFields vadf ON vadf.fieldName = vadv.f_fieldName
-            WHERE vadf.isLoginIdentifier = 1
+            WHERE vadf.isLoginIdentifier = 1 AND vadf.fieldType != 'IMAGE'
               AND vadv.f_accountUUID = :accountUUID
         )",
         {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
