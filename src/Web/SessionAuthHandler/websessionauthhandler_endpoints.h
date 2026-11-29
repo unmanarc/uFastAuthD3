@@ -1,13 +1,14 @@
 #pragma once
 
 #include "IdentityManager/identitymanager.h"
+#include "Web/AccountImages/accountimages_endpoints.h"
 #include <Mantids30/Server/WebRESTFul/api_restful_endpoints.h>
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <Mantids30/Protocol/HTTP/hdr_cookie.h>
 #include <Mantids30/Protocol/HTTP/httpv1_base.h>
 
 // This template is for FastRPC
-class WebSessionAuthHandler_Endpoints
+class WebSessionAuthHandler_Endpoints : public AccountImages_Endpoints
 {
 public:
     using Endpoints = Mantids30::Server::WebRESTFul::RESTful::Endpoints;

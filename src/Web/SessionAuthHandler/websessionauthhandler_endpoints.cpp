@@ -17,6 +17,7 @@
 #include "IdentityManager/ds_authentication.h"
 #include "globals.h"
 #include <Mantids30/Server/WebRESTFul/api_options_handler.h>
+#include "Web/AccountImages/accountimages_endpoints.h"
 
 using namespace Mantids30;
 using namespace Mantids30::Protocol::HTTP;
@@ -30,6 +31,8 @@ using namespace Mantids30::DataFormat;
 void WebSessionAuthHandler_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpoints)
 {
     using SecurityRequirements = Mantids30::Server::WebRESTFul::Security::Requirements;
+
+    addEndpoints_ProfileImages(endpoints);
 
     endpoints->addEndpoint(HTTP::Method::GET, "getLogoutCallbackURL", SecurityRequirements::NONE, {}, nullptr, &getLogoutCallbackURL);
     endpoints->addEndpoint(HTTP::Method::POST, "refreshAccessToken", SecurityRequirements::NONE, {}, nullptr, &refreshAccessToken);            // Using refresh token auth.
