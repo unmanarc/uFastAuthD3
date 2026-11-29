@@ -1,42 +1,40 @@
+/** @brief Show safe, accessible feedback; keep errors visible until dismissed. */
 function showTextToast(textMessage, type) {
-    // Sanitize htmlMessage to prevent XSS
-    const sanitizedMessage = textMessage
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#x27;');
-
-
-    const toastType = type === 'error' ? '#ff2a00' : '#20a2ff';
-    const toastTitle = type === 'error' ? 'Notification Error' : 'Notification';
+    const isError = type === 'error';
+    const toastTitle = isError ? 'Something went wrong' : 'Changes saved';
     const toast = $(`
-          <div class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+          <div class="toast ${isError ? 'toast-error' : ''}" role="${isError ? 'alert' : 'status'}" aria-live="${isError ? 'assertive' : 'polite'}" aria-atomic="true">
             <div class="toast-header">
-                <svg aria-hidden="true" class="bd-placeholder-img rounded me-2" height="20" preserveAspectRatio="xMidYMid slice" width="20" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="${toastType}"></rect></svg>
+                <i class="fa-solid ${isError ? 'fa-circle-exclamation text-danger' : 'fa-circle-check text-success'} me-2" aria-hidden="true"></i>
                 <strong class="me-auto">${toastTitle}</strong>
-              <small>now</small>
-              <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+              <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Dismiss notification"></button>
             </div>
-            <div class="toast-body">
-              ${sanitizedMessage}
-            </div>
+            <div class="toast-body"></div>
           </div>
         `);
 
+    // Use a text node so server messages and account names never become HTML.
+    toast.find('.toast-body').text(String(textMessage));
     $('.toast-container').append(toast);
-    const bsToast = new bootstrap.Toast(toast[0]);
+    const bsToast = new bootstrap.Toast(toast[0], {autohide: !isError, delay: 5000});
+    toast.one('hidden.bs.toast', function () {
+        bsToast.dispose();
+        toast.remove();
+    });
     bsToast.show();
 }
 
+/** @brief Announce a completed operation without interrupting the current task. */
 function showTextToastSuccess(textMessage) {
     showTextToast(textMessage, 'success');
 }
 
+/** @brief Announce a failure and allow the user time to read the message. */
 function showTextToastError(textMessage) {
     showTextToast(textMessage, 'error');
 }
 
+/** @brief Confirm an action using trusted application HTML and Bootstrap's modal lifecycle. */
 function showYesNoHTMLDialog(htmlMessage, yesCallback, noCallback = null) {
     const dialog = $(`
         <div class="modal fade" id="yesNoDialog" tabindex="-1" aria-labelledby="yesNoLabel" aria-hidden="true">
@@ -50,8 +48,8 @@ function showYesNoHTMLDialog(htmlMessage, yesCallback, noCallback = null) {
                         ${htmlMessage}
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">No</button>
-                        <button type="button" class="btn bfsuccess btn-primary" id="confirmYes">Yes</button>
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-primary" id="confirmYes">Confirm</button>
                     </div>
                 </div>
             </div>
@@ -59,23 +57,25 @@ function showYesNoHTMLDialog(htmlMessage, yesCallback, noCallback = null) {
     `);
 
     $('body').append(dialog);
+    const bsDialog = new bootstrap.Modal(dialog[0]);
 
     dialog.on('click', '#confirmYes', function () {
+        this.disabled = true;
         yesCallback(true);
-        dialog.modal('hide');
+        bsDialog.hide();
     });
 
     dialog.on('click', '.btn-secondary[data-bs-dismiss="modal"]', function () {
         if (noCallback !== null) {
             noCallback(false);
         }
-        dialog.modal('hide');
+        bsDialog.hide();
     });
 
     dialog.on('hidden.bs.modal', function () {
+        bsDialog.dispose();
         $(this).remove();
     });
 
-    const bsDialog = new bootstrap.Modal(dialog[0]);
     bsDialog.show();
 }
