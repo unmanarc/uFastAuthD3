@@ -381,6 +381,39 @@ static void testApplicationBranding(Fixture &f)
     require(f.identity->applications->updateApplicationAttributes(f.client, "user-uuid", "A", attributes), "Restore sync");
 }
 
+/** @brief Keep field-directory flags and extended properties available in a single query. */
+static void testAccountFieldDirectory(Fixture &f)
+{
+    AccountDetailField field;
+    field.description = "Directory properties";
+    field.fieldType = "EMAIL";
+    field.isUnique = true;
+    field.extendedAttributes = boost::json::object{
+        {"visibility", boost::json::object{{"includeInToken", true}, {"includeInAPISync", true}}},
+        {"security", boost::json::object{{"canUserEdit", false}, {"canUserView", true}}},
+        {"behavior", boost::json::object{{"regexpValidator", "^.+@.+$"}}},
+    };
+    require(f.identity->accounts->createAccountDetailField(f.client, "user-uuid", "BADGE_FLAGS", field), "Create directory field");
+    AccountDetailField minimal;
+    minimal.description = "No extended properties";
+    require(f.identity->accounts->createAccountDetailField(f.client, "user-uuid", "BADGE_MINIMAL", minimal), "Create minimal directory field");
+
+    const auto result = f.identity->accounts->searchFields(boost::json::object{});
+    const auto &rows = result.as_object().at("data").as_array();
+    const auto configured = std::find_if(rows.begin(), rows.end(), [](const boost::json::value &row) {
+        return DataFormat::JSON::ASSTRING(row, "fieldName", "") == "BADGE_FLAGS";
+    });
+    require(configured != rows.end(), "Directory omitted configured field");
+    require(configured->as_object().at("extendedAttributes") == field.extendedAttributes, "Directory lost visibility, security or validation properties");
+    require(DataFormat::JSON::ASBOOL(*configured, "isUnique", false), "Directory lost Unique");
+    require(DataFormat::JSON::ASBOOL(*configured, "isOptionalField", false), "Directory lost Optional");
+    require(!DataFormat::JSON::ASBOOL(*configured, "isLoginIdentifier", true), "Directory changed Login Identifier");
+    const auto plain = std::find_if(rows.begin(), rows.end(), [](const boost::json::value &row) {
+        return DataFormat::JSON::ASSTRING(row, "fieldName", "") == "BADGE_MINIMAL";
+    });
+    require(plain != rows.end() && plain->as_object().at("extendedAttributes").is_null(), "Directory reused another field's attributes");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -392,6 +425,7 @@ int main()
         testEmbeddedLogin(*fixture);
         testSessions(*fixture);
         testApplicationBranding(*fixture);
+        testAccountFieldDirectory(*fixture);
         std::cout << "Security regression tests passed\n";
         return 0;
     }
