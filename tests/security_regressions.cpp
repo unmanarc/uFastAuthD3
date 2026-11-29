@@ -4,6 +4,7 @@
 #include "Web/UserPortal/userportal_endpoints.h"
 #include "Web/AppSync/appsync_endpoints.h"
 #include "Web/AdminPortal/adminportal_endpoints_applications.h"
+#include "Web/AdminPortal/adminportal_endpoints.h"
 #include "globals.h"
 
 #include <Mantids30/DB/SQLite3/sqlconnector_sqlite3.h>
@@ -563,6 +564,141 @@ static void testPortalInitialization(Fixture &f)
     require(DataFormat::JSON::ASINT64(*account.responseJSON(), "maxAge", -1) == 0, "Expired lifetime became negative");
 }
 
+/** @brief Verify aggregate counts, token lifetimes, review rules and authorization in isolation. */
+static void testAdminDashboard(Fixture &f)
+{
+    f.exec("SAVEPOINT dashboard_test");
+    const auto initial = f.identity->getAdminDashboard();
+    require(initial.has_value(), "Initial dashboard query failed");
+    require(initial->at("accounts").as_object().at("total").as_uint64() == 1, "Dashboard counted the internal system identity");
+    require(initial->at("sessions").as_object().at("active").as_uint64() == 0, "Empty history produced sessions");
+    require(initial->at("credentials").as_object().at("expired").as_uint64() == 0, "Non-expiring credentials were counted as expired");
+    require(initial->at("daily").as_array().size() == 7, "Dashboard omitted zero-activity days");
+
+    f.exec("UPDATE iam.accounts SET isAdmin=1,expiration='1970-01-01T00:00:00Z' WHERE accountUUID='user-uuid'");
+    f.exec("INSERT INTO iam.accounts(accountUUID,expiration,isAdmin,isEnabled,isBlocked,isAccountConfirmed) VALUES"
+           "('empty','9999-12-31 23:59:59',0,1,0,1),('disabled','2000-01-01 00:00:00',0,0,0,1),"
+           "('pending','9999-12-31 23:59:59',0,1,0,0),('blocked','9999-12-31 23:59:59',0,1,1,1)");
+    f.exec("INSERT INTO iam.authenticationSlots(slotId,description,function,canSkipWhenExpired,strengthJSONValidator) VALUES"
+           "(3,'Plaintext',0,0,'{}'),(4,'Salted',4,1,'{}'),(5,'TOTP',5,0,'{}')");
+    f.exec("INSERT INTO iam.authenticationSchemes(schemeId,description) VALUES(2,'Empty'),(3,'Optional'),(4,'TOTP')");
+    f.exec("INSERT INTO iam.authenticationSchemeUsedSlots(f_schemeId,f_slotId,orderPriority,optional) VALUES(3,5,0,1),(4,5,0,0)");
+    f.exec("INSERT INTO iam.defaultAuthScheme(id,f_defaultSchemeId) VALUES(1,1)");
+    f.exec("INSERT INTO iam.accountCredentials(f_AuthSlotId,f_accountUUID,hash,expiration,isLocked,mustChange) VALUES"
+           "(3,'user-uuid','expired-secret',datetime('now','-1 day'),0,0),"
+           "(4,'user-uuid','renew-secret',datetime('now','+1 day'),1,1)");
+    f.exec("INSERT INTO iam.applicationsWebLoginAllowedRedirectURIs(f_appName,loginRedirectURI) VALUES('A','http://example.test/callback')");
+    f.exec("INSERT INTO iam.applicationsWebLoginOrigins(f_appName,originUrl) VALUES('A','http://example.test')");
+    f.exec("UPDATE iam.applicationsAuthSettings SET accessTokenSigningKey=NULL WHERE f_appName='B'");
+
+    /** @brief Insert a session with independent lifecycle and account/application ownership. */
+    const auto session = [&](const std::string &account, const std::string &app, const std::string &accessOffset,
+                             const std::string &refreshOffset, const std::string &logout) {
+        f.exec("INSERT INTO logs.applicationAccess_accountSessions(f_accountUUID,f_schemeId,f_appName,loginDateTime,"
+               "loginIP,loginTLSCN,loginUserAgent,loginExtraData,accessTokenExpiration,refreshTokenExpiration,logoutDateTime) VALUES('" +
+               account + "',1,'" + app + "',CURRENT_TIMESTAMP,'','','','',datetime('now','" + accessOffset +
+               "'),datetime('now','" + refreshOffset + "')," + logout + ")");
+    };
+    session("user-uuid", "A", "+1 hour", "+1 day", "NULL");
+    session("user-uuid", "A", "+1 hour", "+1 day", "NULL");
+    session("user-uuid", "B", "+1 hour", "+1 day", "NULL");
+    session("user-uuid", "A", "-1 hour", "+1 day", "NULL");
+    session("user-uuid", "A", "+1 hour", "-1 hour", "NULL");
+    session("user-uuid", "A", "+1 hour", "+1 day", "CURRENT_TIMESTAMP");
+    session("deleted-account", "A", "+1 hour", "+1 day", "NULL");
+    session("user-uuid", "deleted-app", "+1 hour", "+1 day", "NULL");
+    session("user-uuid", "A", "+1 hour", "+1 day", "CURRENT_TIMESTAMP");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET loginDateTime=datetime('now','-2 days') WHERE id=(SELECT MAX(id) FROM logs.applicationAccess_accountSessions)");
+    session("user-uuid", "A", "+1 hour", "+1 day", "CURRENT_TIMESTAMP");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET loginDateTime=datetime('now','-8 days') WHERE id=(SELECT MAX(id) FROM logs.applicationAccess_accountSessions)");
+    for (const int status : {0, 100, 113, 106, 112})
+    {
+        f.exec("INSERT INTO logs.authEvents_accountCredentialValidation(f_accountUUID,f_slotId,logIP,logTLSCN,logUserAgent,logExtraData,logStatus) "
+               "VALUES('user-uuid',1,'','','',''," + std::to_string(status) + ")");
+    }
+    f.exec("INSERT INTO logs.authEvents_accountCredentialValidation(f_accountUUID,f_slotId,logIP,logTLSCN,logUserAgent,logExtraData,logStatus,logDateTime) "
+           "VALUES('user-uuid',1,'','','','',106,datetime('now','+1 day'))");
+    f.exec("INSERT INTO logs.authEvents_accountCredentialValidation(f_accountUUID,f_slotId,logIP,logTLSCN,logUserAgent,logExtraData,logStatus,logDateTime) "
+           "VALUES('user-uuid',1,'','','','',106,strftime('%Y-%m-%dT%H:%M:%SZ','now','start of day','-6 days')),"
+           "('user-uuid',1,'','','','',106,datetime('now','start of day','-6 days','-1 second'))");
+
+    const auto data = f.identity->getAdminDashboard();
+    require(data.has_value(), "Populated dashboard query failed");
+    /** @brief Check a named aggregate with a diagnostic identifying its domain. */
+    const auto expectCount = [&](const char *section, const char *name, uint64_t expected) {
+        require(data->at(section).as_object().at(name).as_uint64() == expected, std::string("Dashboard count: ") + section + "." + name);
+    };
+    expectCount("accounts", "total", 5);
+    expectCount("accounts", "disabled", 1);
+    expectCount("accounts", "blocked", 1);
+    expectCount("accounts", "unconfirmed", 1);
+    expectCount("accounts", "expired", 1);
+    expectCount("sessions", "onlineAccounts", 1);
+    expectCount("sessions", "active", 3);
+    expectCount("sessions", "idle", 1);
+    expectCount("credentials", "expired", 1);
+    expectCount("credentials", "expiringSoon", 1);
+    expectCount("credentials", "locked", 1);
+    expectCount("credentials", "mustChange", 1);
+    expectCount("configuration", "plaintextSlots", 1);
+    expectCount("configuration", "unsaltedSlots", 2);
+    expectCount("configuration", "skippableExpiredSlots", 1);
+    expectCount("configuration", "schemesWithoutRequiredSlots", 2);
+    expectCount("configuration", "schemesWithoutRequiredTotp", 3);
+    expectCount("configuration", "missingDefaultScheme", 0);
+    expectCount("configuration", "applicationsMissingKeys", 1);
+    expectCount("configuration", "applicationsWithHttpUrls", 1);
+    expectCount("configuration", "accountsWithoutCredentials", 1);
+    expectCount("configuration", "administratorsWithoutTotp", 1);
+    expectCount("activity", "signInsLast24Hours", 8);
+    expectCount("activity", "failedChecksLast24Hours", 2);
+    const auto &today = data->at("daily").as_array().back().as_object();
+    require(today.at("signIns").as_uint64() == 8 && today.at("failedChecks").as_uint64() == 2, "Daily buckets lost activity or counted valid renewal checks as failures");
+    require(data->at("daily").as_array().at(4).as_object().at("signIns").as_uint64() == 1, "Chart omitted historical sign-ins");
+    require(data->at("daily").as_array().front().as_object().at("failedChecks").as_uint64() == 1, "Chart mishandled the UTC week boundary");
+    require(boost::json::serialize(*data).find("expired-secret") == std::string::npos, "Dashboard exposed a credential");
+
+    f.exec("INSERT INTO iam.accountCredentials(f_AuthSlotId,f_accountUUID,hash) VALUES(5,'user-uuid','totp-secret')");
+    require(f.identity->getAdminDashboard()->at("configuration").as_object().at("administratorsWithoutTotp").as_uint64() == 0,
+            "Usable TOTP enrollment did not resolve the administrator check");
+    f.exec("UPDATE iam.accountCredentials SET expiration='1970-01-01T00:00:00Z' WHERE f_AuthSlotId=5");
+    require(f.identity->getAdminDashboard()->at("configuration").as_object().at("administratorsWithoutTotp").as_uint64() == 0,
+            "Non-expiring TOTP was considered unusable");
+    f.exec("UPDATE iam.accountCredentials SET isLocked=1 WHERE f_AuthSlotId=5");
+    require(f.identity->getAdminDashboard()->at("configuration").as_object().at("administratorsWithoutTotp").as_uint64() == 1,
+            "Locked TOTP was considered usable");
+
+    auto endpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(endpoints);
+    HTTPv1_Base::Request http;
+    RequestContext request;
+    request.clientRequest = &http;
+    boost::json::value input = boost::json::object{};
+    request.explicitInputJSON = &input;
+    APIReturn response;
+    const std::set<std::string> scopes{"ACCOUNT_READ", "AUTH_READ", "APP_READ", "CONFIG_READ"};
+    require(endpoints->handleEndpoint(Method::GET, "getDashboard", request, scopes, false, {}, &response)
+                == Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Dashboard allowed anonymous access");
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    for (const auto &scope : scopes)
+    {
+        auto incomplete = scopes;
+        incomplete.erase(scope);
+        require(endpoints->handleEndpoint(Method::GET, "getDashboard", request, incomplete, false, authenticated, &response)
+                    == Endpoints::HandleResult::INVALID_SCOPE, "Dashboard omitted required read scope: " + scope);
+    }
+    require(endpoints->handleEndpoint(Method::GET, "getDashboard", request, scopes, false, authenticated, &response)
+                == Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized dashboard read failed");
+    // A storage failure must be surfaced, never replaced by a healthy empty response.
+    f.exec("ALTER TABLE iam.accountCredentials RENAME TO dashboard_hidden_credentials");
+    require(!f.identity->getAdminDashboard(), "Dashboard hid a query failure");
+    require(AdminPortal_Endpoints::getDashboard(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_500_INTERNAL_SERVER_ERROR,
+            "Dashboard endpoint hid a query failure");
+    f.exec("ROLLBACK TO dashboard_test");
+    f.exec("RELEASE dashboard_test");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -570,6 +706,7 @@ int main()
     {
         // Keep the fixture and its background service dependencies alive until process exit.
         auto *fixture = new Fixture();
+        testAdminDashboard(*fixture);
         testPortalInitialization(*fixture);
         testAccountsAndAuthentication(*fixture);
         testEmbeddedLogin(*fixture);

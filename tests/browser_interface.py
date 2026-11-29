@@ -35,6 +35,23 @@ def expand_template(path, portal):
 
 def api_response(endpoint, arguments):
     """Return representative read-only data without depending on a running daemon."""
+    if endpoint == 'getDashboard':
+        return {
+            'generatedAt': 1795973400,
+            'accounts': {'total': 1284, 'newLast7Days': 32, 'administrators': 8, 'disabled': 14,
+                         'blocked': 3, 'unconfirmed': 19, 'expired': 6, 'neverSignedIn': 42},
+            'sessions': {'onlineAccounts': 73, 'active': 109, 'idle': 22},
+            'credentials': {'total': 2170, 'expired': 12, 'expiringSoon': 28, 'locked': 3, 'mustChange': 7},
+            'configuration': {'applications': 12, 'schemes': 4, 'slots': 5, 'plaintextSlots': 0,
+                              'unsaltedSlots': 1, 'skippableExpiredSlots': 0, 'schemesWithoutRequiredSlots': 0,
+                              'schemesWithoutRequiredTotp': 2, 'missingDefaultScheme': 0,
+                              'applicationsMissingKeys': 1, 'applicationsWithHttpUrls': 2,
+                              'accountsWithoutCredentials': 4, 'administratorsWithoutTotp': 2},
+            'activity': {'signInsLast24Hours': 326, 'failedChecksLast24Hours': 17},
+            'daily': [{'date': 1795392000 + index * 86400, 'signIns': sign_ins, 'failedChecks': failures}
+                      for index, (sign_ins, failures) in enumerate([(180, 8), (245, 12), (212, 5), (310, 23),
+                                                                   (288, 11), (354, 9), (326, 17)])]
+        }
     if endpoint == 'getUserPublicData':
         return {'displayName': 'Alex Morgan', 'logins': ['alex'], 'maxAge': 3600}
     if endpoint == 'getApplicationPublicData':
@@ -414,7 +431,7 @@ def check_portal(browser, portal_name, screenshots):
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
     page.on('dialog', lambda dialog: (state['errors'].append(dialog.message), dialog.dismiss()))
-    pages = ['accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
+    pages = ['index', 'accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
     for name in pages:
         page.goto('http://portal.test/' + name)
         page.wait_for_load_state('networkidle')
@@ -422,9 +439,9 @@ def check_portal(browser, portal_name, screenshots):
         expected_active_links = 0 if portal_name == 'admin' and name == 'settings' else 1
         assert page.locator('#menux [aria-current="page"]').count() == expected_active_links, f'{name}: incorrect active navigation'
         if portal_name == 'admin':
-            expected_section = 'Administration' if name in ('accounts', 'applications') else 'Settings'
+            expected_section = 'Administration' if name in ('index', 'accounts', 'applications') else 'Settings'
             assert page.locator('.page-eyebrow').text_content().strip() == expected_section, f'{name}: incorrect navigation section'
-            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Accounts', 'Applications']
+            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Dashboard', 'Accounts', 'Applications']
             settings_links = page.locator('[data-navigation-section="Settings"] a')
             assert '/account-fields' in settings_links.evaluate_all('(links) => links.map(link => link.getAttribute("href"))')
             if name == 'account-fields':
@@ -613,6 +630,84 @@ def check_login(browser, screenshots):
     print('PASS: sign-in, credential failure feedback, and scrollable mobile MFA')
 
 
+def check_admin_dashboard(browser, screenshots):
+    """Verify the admin landing page, chart, review priorities, refresh and failure states."""
+    context = browser.new_context(viewport={'width': 1600, 'height': 1100}, reduced_motion='reduce')
+    state = install_routes(context, 'admin')
+    page = context.new_page()
+    page.clock.install()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    page.goto('http://portal.test/')
+    page.wait_for_function("document.querySelector('#adminDashboard').getAttribute('aria-busy') === 'false'")
+    assert page.url == 'http://portal.test/', 'Administration redirected away from its dashboard'
+    assert page.locator('h1').inner_text() == 'Dashboard'
+    assert page.locator('#mainview-dashboard-link').get_attribute('aria-current') == 'page'
+    assert page.locator('[data-metric="accounts.total"]').inner_text().replace(',', '') == '1284'
+    assert page.locator('[data-metric="sessions.onlineAccounts"]').inner_text() == '73'
+    assert page.locator('#dashboardSecurityChecks article').count() == 10
+    assert page.locator('#dashboardSecurityChecks article').first.locator('h3').inner_text() == 'Applications missing token keys'
+    page.locator('#showPassingChecks').check()
+    assert page.locator('#dashboardSecurityChecks article').count() == 14
+    assert page.locator('.dashboard-check-passing').count() == 4
+    page.locator('#showPassingChecks').uncheck()
+    page.locator('.dashboard-chart-data summary').click()
+    assert page.locator('#dashboardActivityRows tr').count() == 7
+    assert page.locator('#dashboardActivityRows tr').last.inner_text().endswith('326\t17')
+    page.locator('.dashboard-chart-data summary').click()
+    page.evaluate('window.scrollTo(0, 0)')
+    assert_fits(page, 'Admin dashboard desktop')
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'admin-dashboard-desktop.png'), full_page=True)
+    for width in (390, 320):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert_fits(page, f'Admin dashboard {width}px')
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'admin-dashboard-mobile.png'), full_page=True)
+
+    state['fail_next'].add('getDashboard')
+    page.locator('#refreshDashboard').click()
+    page.locator('#dashboardError').wait_for(state='visible')
+    assert 'out of date' in page.locator('#dashboardUpdated').inner_text()
+    assert page.locator('[data-metric="sessions.onlineAccounts"]').inner_text() == '73'
+    page.locator('#refreshDashboard').click()
+    page.locator('#dashboardError').wait_for(state='hidden')
+    assert 'dashboard-stale' not in page.locator('#adminDashboard').get_attribute('class')
+
+    # A structurally incomplete success must also show the failure state.
+    state['responses']['getDashboard'] = {}
+    page.locator('#refreshDashboard').click()
+    page.locator('#dashboardError').wait_for(state='visible')
+    empty = api_response('getDashboard', {})
+    for section in ('accounts', 'sessions', 'credentials', 'configuration', 'activity'):
+        empty[section] = {key: 0 for key in empty[section]}
+    for entry in empty['daily']:
+        entry.update(signIns=0, failedChecks=0)
+    state['responses']['getDashboard'] = empty
+    page.locator('#refreshDashboard').click()
+    page.wait_for_function("document.querySelector('#dashboardFindingCount').textContent === '0'")
+    assert 'All 14 configured checks passed' in page.locator('#dashboardSecurityStatus').inner_text()
+    assert page.locator('#dashboardActivityEmpty').is_visible()
+    assert not page.locator('#dashboardSecurityChecks article').count()
+    assert page.locator('[data-metric="accounts.total"]').inner_text() == '0'
+
+    # Exercise the minute timer without delaying the suite for a real minute.
+    previous = state['reads'].count('getDashboard')
+    with page.expect_response('**/api/v1/getDashboard*'):
+        page.clock.fast_forward(60000)
+    page.wait_for_function("document.querySelector('#adminDashboard').getAttribute('aria-busy') === 'false'")
+    assert state['reads'].count('getDashboard') == previous + 1
+    page.route('**/api/v1/getDashboard*', lambda route: route.fulfill(status=403, json={'message': 'Forbidden'}))
+    page.goto('http://portal.test/index.html')
+    page.locator('#dashboardError').wait_for(state='visible')
+    assert 'read permissions' in page.locator('#dashboardError').inner_text()
+    assert page.locator('#refreshDashboard').is_disabled()
+    assert page.locator('#mainview-dashboard-link').get_attribute('aria-current') == 'page'
+    assert not state['errors'], '\n'.join(state['errors'])
+    assert not state['writes'], 'Dashboard performed an unexpected write'
+    context.close()
+    print('PASS: admin dashboard statistics, security priorities, mobile layout, refresh, empty and error states')
+
+
 def check_session_initialization(browser):
     """Check asynchronous session data, immediate renewal, logout and token-free renewal pages."""
     context = browser.new_context()
@@ -670,6 +765,7 @@ def main():
         browser = playwright.chromium.launch(executable_path=args.chrome, headless=True, args=['--no-sandbox'])
         try:
             check_portal(browser, 'admin', args.screenshots)
+            check_admin_dashboard(browser, args.screenshots)
             check_portal(browser, 'user', args.screenshots)
             check_login(browser, args.screenshots)
             check_session_initialization(browser)
