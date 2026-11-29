@@ -29,23 +29,34 @@ std::string IdentityManager_DB::AuthController_DB::getAccountConfirmationToken(s
     }
     return "";
 }
+/** @brief Read the tracked last login and matching session's client details, if retained. */
 IdentityManager::LastAccountAccessResult IdentityManager_DB::AuthController_DB::getAccountLastAccess(std::string_view accountUUID)
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     IdentityManager::LastAccountAccessResult result;
     Abstract::DATETIME lastLogin;
-    Abstract::STRING appName;
-    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `lastLogin`, `f_appName` FROM logs.applicationAccess_accountLastLogin "
-                                                  "WHERE `f_accountUUID` = :accountUUID;",
-                                                  {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {&lastLogin, &appName}))
+    Abstract::STRING appName, ipAddress, userAgent;
+    // Resolve ties by insertion order and retain the login timestamp if its history was removed.
+    if (_parent->m_sqlConnector->qSelectSingleRow(R"(
+        SELECT last.lastLogin, last.f_appName, session.loginIP, session.loginUserAgent
+        FROM logs.applicationAccess_accountLastLogin AS last
+        LEFT JOIN logs.applicationAccess_accountSessions AS session ON session.id = (
+            SELECT id FROM logs.applicationAccess_accountSessions
+            WHERE f_accountUUID = last.f_accountUUID AND f_appName = last.f_appName
+              AND loginDateTime = last.lastLogin
+            ORDER BY id DESC LIMIT 1
+        )
+        WHERE last.f_accountUUID = :accountUUID
+        ORDER BY last.lastLogin DESC, session.id DESC LIMIT 1;)",
+        {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {&lastLogin, &appName, &ipAddress, &userAgent}))
     {
-        result.lastAccess = {lastLogin.getValue(), appName.getValue()};
+        result.lastAccess = {lastLogin.getValue(), appName.getValue(), ipAddress.getValue(), userAgent.getValue()};
     }
 
     Abstract::DATETIME validUntil;
 
-    // Consulta 2: Obtener extensión de inactividad si existe
+    // Read any explicitly granted inactivity extension.
     if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `validUntil` FROM iam.inactivityExtensions "
                                                   "WHERE `accountUUID` = :accountUUID;",
                                                   {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {&validUntil}))
@@ -102,16 +113,19 @@ bool IdentityManager_DB::AuthController_DB::logoutApplicationAuthLog(std::string
                                                 {":reason", MAKE_VAR(INT32, static_cast<int>(reason))}});
 }
 
+/** @brief Record a login and its client details using one shared timestamp. */
 void IdentityManager_DB::AuthController_DB::insertApplicationAccountAccessAuthLog(std::string_view accountUUID, std::string_view appName, const uint32_t &schemeId,
                                                                                   const ClientDetails &clientDetails, std::string_view refresherTokenId, std::string_view accessTokenId,
                                                                                   const time_t &accessTokenExpiration, const time_t &refreshTokenExpiration)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    const time_t loginTime = time(nullptr);
 
     // Use INSERT OR REPLACE to handle upsert logic for accountsLastAccessToApplication
     _parent->m_sqlConnector->qExecuteEx("INSERT OR REPLACE INTO logs.applicationAccess_accountLastLogin (`f_accountUUID`, `f_appName`, `lastLogin`) "
-                                        "VALUES (:accountUUID, :appName, CURRENT_TIMESTAMP);",
-                                        {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":appName", MAKE_VAR(STRING, appName)}});
+                                        "VALUES (:accountUUID, :appName, :loginDateTime);",
+                                        {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":appName", MAKE_VAR(STRING, appName)},
+                                         {":loginDateTime", MAKE_VAR(DATETIME, loginTime)}});
     // Insert into the login history log
     _parent->m_sqlConnector
         ->qExecuteEx("INSERT INTO logs.applicationAccess_accountSessions(`f_accountUUID`, `f_schemeId`, `f_appName`, `loginDateTime`, `loginIP`, `loginTLSCN`, `loginUserAgent`, `loginExtraData`, "
@@ -121,7 +135,7 @@ void IdentityManager_DB::AuthController_DB::insertApplicationAccountAccessAuthLo
                      {{":accountUUID", MAKE_VAR(STRING, accountUUID)},
                       {":schemeId", MAKE_VAR(UINT32, schemeId)},
                       {":appName", MAKE_VAR(STRING, appName)},
-                      {":loginDateTime", MAKE_VAR(DATETIME, time(nullptr))},
+                      {":loginDateTime", MAKE_VAR(DATETIME, loginTime)},
                       {":loginIP", MAKE_VAR(STRING, clientDetails.ipAddress)},
                       {":loginTLSCN", MAKE_VAR(STRING, clientDetails.tlsCommonName)},
                       {":loginUserAgent", MAKE_VAR(STRING, clientDetails.userAgent)},

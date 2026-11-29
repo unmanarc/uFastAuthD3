@@ -17,6 +17,18 @@ using namespace Mantids30::Core::Memory;
 using namespace Mantids30::DB::Common;
 using namespace Mantids30;
 
+namespace
+{
+/** @brief Classify sessions at one request timestamp, independently of expiration cleanup. */
+const std::string SESSION_STATUS_SQL = R"(CASE
+    WHEN logoutDateTime IS NOT NULL THEN
+        CASE WHEN logoutReason = 2 THEN 'expired' ELSE 'closed' END
+    WHEN refreshTokenExpiration IS NULL OR refreshTokenExpiration <= :now THEN 'expired'
+    WHEN accessTokenExpiration > :now THEN 'active'
+    ELSE 'idle'
+END)";
+}
+
 /** @brief Fail closed when the refresh token has no matching live server session. */
 bool IdentityManager_DB::AuthController_DB::isApplicationSessionActive(std::string_view accountUUID, std::string_view appName, std::string_view refresherTokenId)
 {
@@ -37,6 +49,7 @@ bool IdentityManager_DB::AuthController_DB::isApplicationSessionActive(std::stri
     return query->step();
 }
 
+/** @brief Count open sessions with valid access tokens, excluding renewable idle sessions. */
 uint32_t IdentityManager_DB::AuthController_DB::getAccountActiveSessionsCount(std::string_view accountUUID)
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
@@ -46,8 +59,7 @@ uint32_t IdentityManager_DB::AuthController_DB::getAccountActiveSessionsCount(st
 
     if (_parent->m_sqlConnector->qSelectSingleRow("SELECT COUNT(*) FROM logs.applicationAccess_accountSessions "
                                                   "WHERE `f_accountUUID`=:accountUUID "
-                                                  "  AND `logoutDateTime` IS NULL "
-                                                  "  AND `refreshTokenExpiration` > CURRENT_TIMESTAMP; ",
+                                                  "  AND (" + SESSION_STATUS_SQL + ") = 'active';",
                                                   {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":now", MAKE_VAR(DATETIME, now)}}, {&count}))
     {
         return count.getValue();
@@ -55,6 +67,7 @@ uint32_t IdentityManager_DB::AuthController_DB::getAccountActiveSessionsCount(st
     return 0;
 }
 
+/** @brief Search account-scoped history with server-side status filters and pagination. */
 boost::json::value IdentityManager_DB::AuthController_DB::searchAccountSessions(std::string_view accountUUID, const boost::json::value &dataTablesFilters)
 {
     boost::json::object result{
@@ -69,37 +82,63 @@ boost::json::value IdentityManager_DB::AuthController_DB::searchAccountSessions(
     std::string orderByStatement = DataFormat::JSON::DataTables::getOrderByStatement(dataTablesFilters);
     const boost::json::value &searchFilter = Mantids30::DataFormat::JSON::MEMBER_OR_NULL(dataTablesFilters, "search");
     std::string searchValue (DataFormat::JSON::ASSTRING(searchFilter, "value", ""));
-    std::string whereFilters = "`f_accountUUID` = :ACCOUNTNAME";
+    std::string whereFilters;
+    const std::string statusFilter(DataFormat::JSON::ASSTRING(dataTablesFilters, "sessionStatus", "all"));
 
     std::string sqlQueryStr = R"(
            SELECT `f_accountUUID`, `f_schemeId`, `f_appName`,
                   `loginDateTime`, `loginIP`, `loginTLSCN`, `loginUserAgent`,
                   `refresherTokenId`, `accessTokenId`,
                   `accessTokenExpiration`, `refreshTokenExpiration`,
-                  `logoutDateTime`, `logoutReason`
+                  `logoutDateTime`, `logoutReason`, )" + SESSION_STATUS_SQL + R"( AS sessionStatus
            FROM logs.applicationAccess_accountSessions
+           WHERE `f_accountUUID` = :ACCOUNTNAME
            )";
 
     // Build params map
     std::map<std::string, std::shared_ptr<Abstract::Var>> params;
     params[":ACCOUNTNAME"] = MAKE_VAR(STRING, accountUUID);
+    params[":now"] = MAKE_VAR(DATETIME, time(nullptr));
+
+    // Keep account ownership in the base query so recordsTotal never includes other users.
+    if (statusFilter != "all")
+    {
+        whereFilters = "(" + SESSION_STATUS_SQL + ")";
+        if (statusFilter == "open")
+        {
+            whereFilters += " IN ('active', 'idle')";
+        }
+        else if (statusFilter == "closed")
+        {
+            whereFilters += " IN ('closed', 'expired')";
+        }
+        else
+        {
+            whereFilters += " = :SESSIONSTATUS";
+            params[":SESSIONSTATUS"] = MAKE_VAR(STRING, statusFilter);
+        }
+    }
 
     if (!searchValue.empty())
     {
         searchValue = "%" + searchValue + "%";
-        whereFilters += " AND (`f_appName` LIKE :SEARCH OR `loginIP` LIKE :SEARCH)";
+        if (!whereFilters.empty())
+        {
+            whereFilters += " AND ";
+        }
+        whereFilters += "(`f_appName` LIKE :SEARCH OR `loginIP` LIKE :SEARCH)";
         params[":SEARCH"] = MAKE_VAR(STRING, searchValue);
     }
 
     {
         Abstract::STRING f_accountUUID, f_schemeId, f_appName, loginDateTime, loginIP, loginTLSCN, loginUserAgent;
-        Abstract::STRING refresherTokenId, accessTokenId;
+        Abstract::STRING refresherTokenId, accessTokenId, sessionStatus;
         Abstract::DATETIME accessTokenExpiration, refreshTokenExpiration, logoutDateTime;
         Abstract::UINT32 logoutReason;
 
         std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelectWithFilters(sqlQueryStr, whereFilters, params,
                                                                                {&f_accountUUID, &f_schemeId, &f_appName, &loginDateTime, &loginIP, &loginTLSCN, &loginUserAgent, &refresherTokenId,
-                                                                                &accessTokenId, &accessTokenExpiration, &refreshTokenExpiration, &logoutDateTime, &logoutReason},
+                                                                                &accessTokenId, &accessTokenExpiration, &refreshTokenExpiration, &logoutDateTime, &logoutReason, &sessionStatus},
                                                                                orderByStatement, limit, offset);
 
         while (i && i->isSuccessful() && i->step())
@@ -116,10 +155,11 @@ boost::json::value IdentityManager_DB::AuthController_DB::searchAccountSessions(
                 {"accessTokenId",          accessTokenId.getValue()},
                 {"accessTokenExpiration",  accessTokenExpiration.getValue()},
                 {"refreshTokenExpiration", refreshTokenExpiration.getValue()},
-                {"logoutDateTime",         logoutDateTime.getValue()},
+                {"logoutDateTime",         logoutDateTime.toJSON()},
                 {"logoutReason",           logoutReason.getValue()},
-                // Flag: session is still active?
-                {"isActive",               (logoutDateTime.isNull() && accessTokenExpiration.isInFuture() && refreshTokenExpiration.isInFuture())},
+                // Use the same server-side status for counting, filtering, and display.
+                {"sessionStatus",          sessionStatus.getValue()},
+                {"isActive",               sessionStatus.getValue() == "active"},
             };
 
             result["data"].as_array().push_back(row);

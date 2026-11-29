@@ -44,9 +44,11 @@ public:
         {
             time_t time;
             std::string app;
+            std::string ipAddress; ///< Recorded source IP, empty when session history is unavailable.
+            std::string userAgent; ///< Recorded User-Agent, empty when session history is unavailable.
         };
-        std::optional<time_t> inactivityExtensionUntil;  // Si tiene extensión activa y hasta cuándo
-        std::optional<LastAccountAccessInfo> lastAccess; // Último login (time + app juntos, o nullopt)
+        std::optional<time_t> inactivityExtensionUntil;  // Optional inactivity extension deadline.
+        std::optional<LastAccountAccessInfo> lastAccess; // Most recent login and its recorded client details.
     };
 
     IdentityManager() = default;
@@ -380,8 +382,10 @@ public:
 
         virtual LastAccountAccessResult getAccountLastAccess(std::string_view accountUUID) = 0;
 
+        /** @brief Count open sessions whose access and refresh tokens are both valid. */
         virtual uint32_t getAccountActiveSessionsCount(std::string_view accountUUID) = 0;
         virtual std::pair<uint32_t, uint32_t> getAccountActiveCredentialsCount(std::string_view accountUUID) = 0;
+        /** @brief Search session history; sessionStatus accepts all, open, active, idle, closed, or expired. */
         virtual boost::json::value searchAccountSessions(std::string_view accountUUID, const boost::json::value &dataTablesFilters) = 0;
         virtual boost::json::value searchAccountCredentialsActivity(std::string_view accountUUID, const boost::json::value &dataTablesFilters) = 0;
 
