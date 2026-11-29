@@ -1,0 +1,543 @@
+"""Check real portal templates and interactions in Chrome with isolated API fixtures.
+
+Usage: python3 tests/browser_interface.py [--screenshots /tmp/portal-previews]
+Requires Python Playwright, Google Chrome, and `npm run build-assets` in var/www.
+No application server or live account is required; every HTTP request is intercepted.
+"""
+
+import argparse
+import json
+import mimetypes
+from pathlib import Path
+import re
+import shutil
+from urllib.parse import unquote, urlparse
+
+from playwright.sync_api import sync_playwright
+
+WEB = Path(__file__).resolve().parents[1] / "var/www/ufastauthd3"
+INCLUDE = re.compile(r"<!--<%include:([^%]+)%>-->")
+
+
+def expand_template(path, portal):
+    """Expand the server's include directives using the selected portal root."""
+    return INCLUDE.sub(lambda match: expand_template(portal / match[1].lstrip('/'), portal), path.read_text())
+
+
+def api_response(endpoint, arguments):
+    """Return representative read-only data without depending on a running daemon."""
+    accounts = [
+        {"accountUUID": f"account-{i}", "displayName": name, "creation": 1793404800,
+         "expiration": 0, "lastLogin": 1795946700, "lastPasswordChange": 1793404800,
+         "applications": [{"name": "Workspace", "isAppAdmin": i == 0}],
+         "DT_RowData": {"isEnabled": True, "isAccountConfirmed": True, "isBlocked": False,
+                        "isInactive": False, "hasBlockedCredential": False, "isAdmin": i == 0}}
+        for i, name in enumerate(["Alex Morgan", "Jordan Lee", "Sam Rivera"])
+    ]
+    apps = [
+        {"appName": name, "appDescription": description, "registeredAccounts": count,
+         "DT_RowData": {"appCreatorDisplayName": "Alex Morgan", "appCreatorAccountUUID": "account-0"}}
+        for name, description, count in [("Workspace", "Your team's shared workspace", 24),
+                                         ("Analytics", "Reports and operational insights", 12),
+                                         ("Support", "Customer support and service tools", 8)]
+    ]
+    field_definitions = {
+        # Match the built-in USERNAME field: visibility is intentionally absent.
+        'USERNAME': {"description": "Login Username", "fieldType": "TEXTLINE",
+                     "isOptionalField": False, "isUnique": True, "isLoginIdentifier": True,
+                     "extendedAttributes": {"security": {"canUserEdit": True, "canUserView": True},
+                                            "behavior": {"regexpValidator": "^[a-zA-Z0-9_]+$"}}},
+        'EXTERNAL_ID': {"description": "External identifier", "fieldType": "TEXTLINE",
+                        "isOptionalField": True, "isUnique": True, "isLoginIdentifier": False,
+                        "extendedAttributes": None},
+        'NICKNAME': {"description": "Nickname", "fieldType": "TEXTLINE", "isOptionalField": True,
+                     "isUnique": False, "isLoginIdentifier": False,
+                     "extendedAttributes": {"visibility": {"includeInToken": True, "includeInAPISync": False},
+                                            "security": {"canUserEdit": False, "canUserView": True},
+                                            "behavior": {"regexpValidator": ""}}},
+        'CONTACT_EMAIL': {"description": "Contact email", "fieldType": "EMAIL", "isOptionalField": True,
+                          "isUnique": False, "isLoginIdentifier": False,
+                          "extendedAttributes": {"visibility": {"includeInToken": True, "includeInAPISync": True,
+                                                                 "includeInSearch": True, "includeInColumnView": True},
+                                                 "security": {"canUserEdit": True, "canUserView": True}}}
+    }
+    if endpoint == 'getAccountDetailField':
+        return field_definitions[arguments['fieldName']]
+    if endpoint == 'doesApplicationExist':
+        return True
+    if endpoint == 'getApplicationInfo':
+        configured = arguments['appName'] == 'Workspace'
+        return {"branding": {}, "details": {"description": arguments['appName'] + ' description'},
+                "applicationAttributes": {"canAdminModifyApplicationSecurityContext": True,
+                                          "canUserAutoRegister": configured, "appSyncEnabled": configured,
+                                          "useEmbeddedInPortalAuthentication": False},
+                "accounts": [], "activities": [],
+                "loginFlow": {"callbackURI": "https://workspace.test/auth", "loginOrigins": [],
+                              "redirectURIs": [], "defaultRedirectURI": ""},
+                "tokenConfig": {"sessionConfiguration": None, "tokensConfiguration": {
+                    "signAlgorithm": "HS256", "includeApplicationScopes": False,
+                    "includeApplicationRoles": False, "includeBasicAccountInfo": False,
+                    "allowRefreshTokenRenovation": True,
+                    "accessToken": {"useSessionCookiesByDefault": False, "path": "/saved-access", "timeout": 900},
+                    "refreshToken": {"path": "/saved-refresh", "timeout": 3600}}
+                    if configured else None}}
+    if endpoint == 'getAccountFlags':
+        return {"enabled": True, "confirmed": False, "admin": True, "blocked": False}
+    if endpoint.startswith('search'):
+        fields = [{"fieldName": name, "fieldDescription": field['description'], **field}
+                  for name, field in field_definitions.items()]
+        rows = {"searchAccounts": accounts, "searchApplications": apps, "searchFields": fields}.get(endpoint, [])
+        query = arguments.get('search', {}).get('value', '').lower()
+        matches = [row for row in rows if query in json.dumps(row).lower()]
+        start = arguments.get('start', 0)
+        length = arguments.get('length', 10)
+        return {"draw": arguments.get('draw', 1), "recordsTotal": len(rows),
+                "recordsFiltered": len(matches), "data": matches[start:start + length]}
+    if endpoint == 'listAuthenticationSchemes':
+        return {"schemes": [{"id": 1, "description": "Password and authenticator"}], "defaultSchemeId": 1}
+    if endpoint == 'listAuthenticationSlots':
+        return [{"id": 1, "description": "Account password", "passwordFunction": 2,
+                 "canSkipWhenExpired": True, "defaultExpirationSeconds": 600,
+                 "totp2FAStepsToleranceWindow": 0, "strengthJSONValidator": {
+                     "enabled": True, "requireUppercase": False, "minLength": 24,
+                     "minUniqueChars": 0, "disallowCommonPasswords": False}},
+                {"id": 2, "description": "Authenticator code", "passwordFunction": 5,
+                 "canSkipWhenExpired": False, "strengthJSONValidator": None},
+                {"id": 3, "description": "Password without policy", "passwordFunction": 2}]
+    if endpoint == 'getDashboardData':
+        return {"lastLogin": {"timestamp": 1795946700}, "activeSessionsCount": 2,
+                "activePasswordSlots": {"used": 2, "total": 3}, "applicationsCount": 3}
+    if endpoint == 'getAccountDetailFieldsValues':
+        return [{"name": name, "description": description, "type": field_type, "value": value}
+                for name, description, field_type, value in [
+                    ('name', 'Display name', 'TEXTLINE', 'Alex Morgan'),
+                    ('email', 'Email address', 'EMAIL', 'alex@example.test'),
+                    ('notifications', 'Email notifications', 'CHECKBOX', 'true'),
+                    ('optionalNotifications', 'Optional notifications', 'CHECKBOX', 'false')]] + [
+                        {"name": "managedPreference", "description": "Managed preference",
+                         "type": "CHECKBOX", "value": 'true',
+                         "extendedAttribs": {"security": {"canUserEdit": False}}}]
+    if endpoint == 'listAccountApplicationsFullInfo':
+        return [{"name": "Workspace", "description": "Your team's shared workspace", "isAppAdmin": True,
+                 "roles": ['Administrator'], "allScopes": ['read', 'write'], "enrollmentDate": 1793404800}]
+    if endpoint == 'listAllAuthCredentialSlotsPublicData':
+        return [{"slotId": 1, "isActive": True, "credential": {"slotDetails": {
+            "description": "Account password", "passwordFunction": 2}, "expirationTimestamp": 0,
+            "lastChange": 1793404800, "badAttempts": 0}}]
+    if endpoint == 'preAuthorize':
+        return {"defaultScheme": 0, "availableSchemes": [{"description": "Password", "firstSlot": {
+            "details": {"description": "Account password", "passwordFunction": 2}}}]}
+    return []
+
+
+def install_routes(context, portal_name):
+    """Serve actual local assets and expanded pages through an isolated browser route."""
+    portal = WEB / 'portals' / portal_name
+    state = {"errors": [], "searches": [], "fail_next": set(), "writes": []}
+
+    def handle(route):
+        """Resolve one synthetic HTTP request without external network access."""
+        url = urlparse(route.request.url)
+        path = unquote(url.path).lstrip('/')
+        if path.startswith(('api/', 'auth/api/')):
+            endpoint = path.rsplit('/', 1)[-1]
+            if route.request.method != 'GET':
+                state['writes'].append({"endpoint": endpoint, "data": route.request.post_data_json})
+            try:
+                arguments = json.loads(unquote(url.query)) if url.query else {}
+            except json.JSONDecodeError:
+                arguments = {}
+            if endpoint.startswith('search'):
+                state['searches'].append(arguments)
+            if endpoint in state['fail_next']:
+                state['fail_next'].remove(endpoint)
+                route.fulfill(status=503, json={"message": "Temporary test failure"})
+            elif endpoint == 'authorize':
+                route.fulfill(status=401, json={"message": "Check your password and try again."})
+            else:
+                route.fulfill(json=api_response(endpoint, arguments))
+            return
+        if path.startswith('local/'):
+            file = WEB / 'global' / path
+        elif path.startswith('auth/assets/'):
+            file = WEB / 'authhandler' / path.removeprefix('auth/')
+        elif path.startswith('assets/'):
+            local_asset = portal / path
+            file = local_asset if local_asset.is_file() else WEB / 'global' / path
+        else:
+            file = portal / (path if path.endswith('.html') else (path or 'index') + '.html')
+        if not file.is_file():
+            state['errors'].append(f'Missing resource: {path}')
+            route.fulfill(status=404, body='Not found')
+            return
+        if file.suffix == '.html':
+            route.fulfill(content_type='text/html', body=expand_template(file, portal))
+        else:
+            route.fulfill(content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=file.read_bytes())
+
+    context.route('**/*', handle)
+    context.add_init_script("""
+        window.softwareVersion = '3.0';
+        window.ufad3_maxAge = 3600;
+        window.ufad3_accountUUID = 'account-0';
+        window.ufad3_accountPublicData = {body: {displayName: 'Alex Morgan'}};
+        window.ufad3_applicationPublicData = {body: {loginMode: 'EMBEDDED', session: {enableInactivityTimeout: false}}};
+        window.ufad3_loginMode = {body: {app: {name: 'Workspace', description: 'Workspace', branding: {},
+            session: {useSessionCookiesByDefault: true}}}};
+    """)
+    if portal_name != 'login':
+        context.add_cookies([{'name': 'SessionPublicData', 'value': 'fixture', 'url': 'http://portal.test'}])
+    return state
+
+
+def assert_fits(page, name):
+    """Fail when a page leaks horizontal overflow outside its local table scrollers."""
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), f'{name}: horizontal page overflow'
+
+
+def check_account_field_directory(page):
+    """Keep properties complete, omit inactive flags, and decorate only the type column."""
+    expected = {
+        'USERNAME': {'Required', 'Unique', 'Login identifier', 'User editable', 'User visible', 'Format validation'},
+        'EXTERNAL_ID': {'Optional', 'Unique'},
+        'NICKNAME': {'Optional', 'Included in token', 'User visible'},
+        'CONTACT_EMAIL': {'Optional', 'Included in token', 'Included in API sync', 'Included in search',
+                          'Included in column view', 'User editable', 'User visible'}
+    }
+    for name, properties in expected.items():
+        row = page.locator('#fieldsTable tbody tr').filter(has_text=name)
+        cells = row.locator('td')
+        assert cells.nth(0).inner_text() == name
+        assert cells.nth(0).locator('i').count() == 0, 'Type icon remained in Field Name'
+        assert cells.nth(2).locator('i').count() == 1, 'Field Type has no icon'
+        assert set(cells.nth(3).locator('.badge').all_text_contents()) == properties, f'{name}: incomplete properties'
+    email_type = page.locator('#fieldsTable tbody tr').filter(has_text='CONTACT_EMAIL').locator('td').nth(2)
+    assert email_type.inner_text() == 'Email'
+    assert email_type.locator('.fa-envelope').count() == 1
+
+
+def check_account_field_editor(page, state):
+    """Load real edit actions, including built-in fields with absent optional attributes."""
+    page.goto('http://portal.test/account-fields')
+    page.wait_for_load_state('networkidle')
+    modal = page.locator('#modalCreateAccountField')
+    for name, unique, login_identifier in [('USERNAME', True, True), ('EXTERNAL_ID', True, False), ('NICKNAME', False, False)]:
+        row = page.locator('#fieldsTable tbody tr').filter(has_text=name)
+        row.get_by_role('button', name=re.compile('^Edit:')).click()
+        page.wait_for_function('(name) => document.querySelector("#fieldName").value === name', arg=name)
+        assert modal.locator('#isUnique').is_checked() == unique, f'{name}: saved Unique state was not loaded'
+        assert modal.locator('#isLoginIdentifier').is_checked() == login_identifier
+        assert modal.locator('#isUnique').is_disabled() == login_identifier
+        assert modal.locator('#canUserView').is_checked() == (name != 'EXTERNAL_ID')
+        assert modal.locator('#includeInToken').is_checked() == (name == 'NICKNAME')
+        assert modal.locator('#includeInAPISync').is_checked() is False
+        if name == 'NICKNAME':
+            # Changing a login identifier must still enforce uniqueness after styling.
+            modal.locator('#isLoginIdentifier').check()
+            assert modal.locator('#isUnique').is_checked()
+            assert modal.locator('#isUnique').is_disabled()
+        # Saving another setting must preserve Optional, which has no rendered control.
+        page.evaluate('ajaxCreateAccountField(true)')
+        page.wait_for_function('!document.querySelector("#modalCreateAccountField").classList.contains("show")')
+        saved = next(write for write in reversed(state['writes']) if write['endpoint'] == 'updateAccountDetailField')
+        assert saved['data']['isOptionalField'] == (name != 'USERNAME'), 'Editing changed the stored Optional flag'
+        assert saved['data']['isUnique'] == (unique or name == 'NICKNAME')
+    page.get_by_role('button', name='Create field', exact=True).click()
+    assert not modal.locator('#isUnique').is_checked(), 'Create retained the previously edited Unique state'
+    assert not modal.locator('#isUnique').is_disabled()
+    modal.locator('.btn-close').click()
+    page.wait_for_function('!document.querySelector("#modalCreateAccountField").classList.contains("show")')
+
+
+def check_application_state(page):
+    """Load different applications through the real edit action and verify optional groups."""
+    page.goto('http://portal.test/applications')
+    page.wait_for_load_state('networkidle')
+    modal = page.locator('#modalEditApplication')
+    for name, configured in [('Workspace', True), ('Analytics', False)]:
+        page.locator('#applicationsTable tbody tr').filter(has_text=name).get_by_role('button', name=re.compile('^Edit:')).click()
+        page.wait_for_function('(name) => document.querySelector("#description").value === name + " description"', arg=name)
+        assert modal.locator('#description').input_value() == name + ' description', 'Token loading interrupted application details'
+        assert modal.locator('#canUserAutoRegister').is_checked() == configured
+        assert modal.locator('#allowRefreshTokenRenovation').is_checked() == configured
+        assert modal.locator('#includeApplicationScopes').is_checked() != configured
+        assert modal.locator('#useSessionCookiesByDefault').is_checked() != configured
+        assert modal.locator('#accessTokenPath').input_value() == ('/saved-access' if configured else '/')
+        assert modal.locator('#refreshTokenPath').input_value() == ('/saved-refresh' if configured else '/auth')
+        assert modal.locator('#accessTokenTimeout').input_value() == ('900' if configured else '300')
+        assert not modal.locator('#enableInactivityTimeout').is_checked()
+        modal.locator('.btn-close').click()
+        page.wait_for_function('!document.querySelector("#modalEditApplication").classList.contains("show")')
+    # Minimal token options must use the default algorithm without throwing.
+    page.evaluate('populateApplicationTokensConfig({tokensConfiguration: {}, sessionConfiguration: {inactivityGraceTime: 0}})')
+    assert page.locator('#signAlgorithm').input_value() == 'HS256'
+    assert page.locator('#sessionInactivityGraceTime').input_value() == '0'
+    page.evaluate("document.querySelector('#useSessionCookiesByDefault').checked = false; discardApplicationTokenConfig()")
+    assert page.locator('#useSessionCookiesByDefault').is_checked()
+
+
+def check_slot_state(page):
+    """Switch between populated, null and absent password policies without stale controls."""
+    page.goto('http://portal.test/authentication-slots')
+    page.wait_for_load_state('networkidle')
+    for slot_id in (1, 2, 3):
+        page.evaluate('(id) => editAuthSlot(id)', slot_id)
+        policy = page.locator('#editStrengthForm')
+        assert page.locator('#editCanSkipWhenExpired').is_checked() == (slot_id == 1)
+        assert policy.locator('[data-field="strengthEnabled"]').is_checked() == (slot_id == 1)
+        assert policy.locator('[data-field="strengthRequireUppercase"]').is_checked() == (slot_id != 1)
+        assert policy.locator('[data-field="strengthMinLength"]').input_value() == ('24' if slot_id == 1 else '8')
+        if slot_id == 1:
+            assert policy.locator('[data-field="strengthMinUnique"]').input_value() == '0'
+        else:
+            assert policy.locator('[data-field]:not([data-field="strengthEnabled"])').evaluate_all('fields => fields.every(field => field.disabled)')
+
+
+def check_account_state(page, state):
+    """Verify administrator account edits preserve flags and serialize boolean values."""
+    page.goto('http://portal.test/accounts')
+    page.wait_for_load_state('networkidle')
+    page.evaluate('''currentAccountUUID = 'account-0'; populateAccountDetails();
+        bootstrap.Modal.getOrCreateInstance(document.querySelector('#modalEditAccount')).show();''')
+    modal = page.locator('#modalEditAccount')
+    notifications = modal.locator('[id="' + 'notifications'.encode().hex() + '"]')
+    notifications.wait_for()
+    assert notifications.is_checked()
+    assert not modal.locator('[id="' + 'optionalNotifications'.encode().hex() + '"]').is_checked()
+    assert modal.locator('#isEnabledEdit').is_checked()
+    assert modal.locator('#isAdminEdit').is_checked()
+    assert not modal.locator('#isConfirmedEdit').is_checked()
+    notifications.uncheck()
+    modal.get_by_role('button', name='Update Account Details', exact=True).click()
+    page.wait_for_function('getComputedStyle(document.querySelector("#modifyButtons")).display === "none"')
+    saved = next(write for write in reversed(state['writes']) if write['endpoint'] == 'updateAccountDetailFieldsValues')
+    values = {field['name']: field.get('value') for field in saved['data']['fieldValues']}
+    assert values['notifications'] == 'false' and values['optionalNotifications'] == 'false'
+    flags = next(write for write in reversed(state['writes']) if write['endpoint'] == 'changeAccountFlags')['data']['flags']
+    assert flags == {"enabled": True, "confirmed": False, "admin": True, "blocked": False}
+    modal.locator('.btn-close').click()
+    page.wait_for_function('!document.querySelector("#modalEditAccount").classList.contains("show")')
+
+
+def check_portal(browser, portal_name, screenshots):
+    """Exercise both viewport layouts, navigation, table search, modals, and feedback."""
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
+    state = install_routes(context, portal_name)
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    page.on('dialog', lambda dialog: (state['errors'].append(dialog.message), dialog.dismiss()))
+    pages = ['accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
+    for name in pages:
+        page.goto('http://portal.test/' + name)
+        page.wait_for_load_state('networkidle')
+        assert page.locator('h1').count() == 1, f'{name}: missing page heading'
+        expected_active_links = 0 if portal_name == 'admin' and name == 'settings' else 1
+        assert page.locator('#menux [aria-current="page"]').count() == expected_active_links, f'{name}: incorrect active navigation'
+        if portal_name == 'admin':
+            expected_section = 'Administration' if name in ('accounts', 'applications') else 'Settings'
+            assert page.locator('.page-eyebrow').text_content().strip() == expected_section, f'{name}: incorrect navigation section'
+            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Accounts', 'Applications']
+            settings_links = page.locator('[data-navigation-section="Settings"] a')
+            assert '/account-fields' in settings_links.evaluate_all('(links) => links.map(link => link.getAttribute("href"))')
+            if name == 'account-fields':
+                check_account_field_directory(page)
+        assert page.locator('.table-error').count() == 0, f'{name}: table initialization failed'
+        assert page.locator('input[type="checkbox"]').evaluate_all('''fields => fields.every(field =>
+            field.classList.contains('form-check-input') && field.getAttribute('role') === 'switch' &&
+            field.closest('.form-switch'))'''), f'{name}: inconsistent boolean controls'
+        assert_fits(page, name)
+        if portal_name == 'user' and name == 'profile':
+            preference = page.get_by_role('switch', name='Email notifications', exact=True)
+            assert preference.is_checked(), 'Dynamic switch lost its initial value'
+            assert not page.get_by_role('switch', name='Optional notifications', exact=True).is_checked(), 'Stored false string was interpreted as true'
+            preference.press('Space')
+            assert not preference.is_checked(), 'Dynamic switch does not respond to the keyboard'
+            assert page.locator('#modifyButtons').is_visible(), 'Switch change did not trigger the profile handler'
+            assert page.get_by_role('switch', name='Managed preference', exact=True).is_disabled()
+            page.get_by_role('button', name='Update Account Details', exact=True).click()
+            page.wait_for_function('getComputedStyle(document.querySelector("#modifyButtons")).display === "none"')
+            saved = next(write for write in reversed(state['writes']) if write['endpoint'] == 'updateAccountDetailFieldsValues')
+            values = {field['name']: field.get('value') for field in saved['data']['fieldValues']}
+            assert values['notifications'] == 'false' and values['optionalNotifications'] == 'false', 'Unchecked fields were not serialized as false'
+            assert 'managedPreference' not in values, 'Read-only preference was submitted'
+        if screenshots and name in ('accounts', 'account-fields', 'dashboard', 'settings'):
+            page.screenshot(path=str(screenshots / f'{portal_name}-{name}-desktop.png'), full_page=True)
+        if portal_name == 'admin' and name == 'applications':
+            # Inspect the long tab list without issuing editor API writes or populating data.
+            page.evaluate("bootstrap.Modal.getOrCreateInstance(document.querySelector('#modalEditApplication')).show()")
+            tabs = page.locator('#modalEditApplication #myTab')
+            for width in (1440, 1024, 390, 320):
+                page.set_viewport_size({'width': width, 'height': 844})
+                assert tabs.evaluate('''list => {
+                    const bounds = list.getBoundingClientRect();
+                    return list.scrollWidth <= list.clientWidth + 1 &&
+                        Array.from(list.querySelectorAll('[role="tab"]')).every(tab => {
+                            const rect = tab.getBoundingClientRect();
+                            return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+                        });
+                }'''), f'Application tabs overflow at {width}px'
+            for tab in tabs.locator('[role="tab"]').all():
+                tab.click()
+                assert page.locator(tab.get_attribute('data-bs-target')).is_visible()
+            page.set_viewport_size({'width': 1440, 'height': 1000})
+            page.locator('#tokens-tab').click()
+            if screenshots:
+                page.screenshot(path=str(screenshots / 'admin-application-editor-desktop.png'))
+            page.set_viewport_size({'width': 390, 'height': 844})
+            assert_fits(page, 'Application editor')
+            page.locator('#branding-tab').click()
+            assert page.locator('#applicationBranding').is_visible()
+            if screenshots:
+                page.screenshot(path=str(screenshots / 'admin-application-editor-mobile.png'))
+            page.locator('#modalEditApplication .btn-close').click()
+            page.wait_for_function("!document.querySelector('#modalEditApplication').classList.contains('show')")
+            page.set_viewport_size({'width': 1440, 'height': 1000})
+        for width in (390, 320):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert_fits(page, f'{name} at {width}px')
+        page.locator('.sidebar-toggle').click()
+        assert page.locator('#portalSidebar').is_visible(), f'{name}: mobile menu does not open'
+        page.locator('.sidebar-toggle').click()
+        if screenshots and name in ('accounts', 'dashboard'):
+            page.screenshot(path=str(screenshots / f'{portal_name}-{name}-mobile.png'), full_page=True)
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+
+    if portal_name == 'admin':
+        check_account_field_editor(page, state)
+        check_application_state(page)
+        check_slot_state(page)
+        check_account_state(page, state)
+        page.goto('http://portal.test/accounts')
+        page.wait_for_load_state('networkidle')
+        search = page.locator('#accountsTable_wrapper input[type="search"]')
+        search.fill('unmatched')
+        page.wait_for_function("document.querySelector('#accountsTable').textContent.includes('No matching records')")
+        search.fill('')
+        page.wait_for_function("document.querySelector('#accountsTable').textContent.includes('Alex Morgan')")
+        assert page.locator('#accountsTable button[aria-label^="Edit:"]').count() == 3
+        page.set_viewport_size({'width': 390, 'height': 844})
+        region = page.locator('#accountsTable').locator('..')
+        region.focus()
+        page.keyboard.press('End')
+        assert region.evaluate('(el) => el.scrollWidth > el.clientWidth'), 'Account table should scroll within its own region'
+        page.get_by_role('button', name='Create account', exact=True).click()
+        page.wait_for_function("document.querySelector('#modalCreateAccount').classList.contains('show')")
+        assert_fits(page, 'Create account modal')
+        enabled = page.get_by_role('switch', name='Enable Account', exact=True)
+        assert enabled.is_checked()
+        enabled.press('Space')
+        assert not page.locator('#isEnabled').is_checked(), 'Switch lost the original account input'
+        enabled.press('Space')
+        assert enabled.is_checked()
+        if screenshots:
+            page.screenshot(path=str(screenshots / 'admin-create-account-mobile.png'), full_page=True)
+        page.locator('#modalCreateAccount .btn-close').click()
+        page.wait_for_function("!document.querySelector('#modalCreateAccount').classList.contains('show')")
+        page.evaluate("showTextToastError('<img src=x onerror=alert(1)>')")
+        toast = page.locator('.toast-error')
+        assert toast.locator('.toast-body').inner_text() == '<img src=x onerror=alert(1)>'
+        assert toast.locator('img').count() == 0
+        toast.locator('.btn-close').click()
+        page.wait_for_function("!document.querySelector('.toast-error')")
+        page.evaluate("showYesNoHTMLDialog('Delete this test item?', () => {window.confirmed = true;})")
+        page.get_by_role('button', name='Confirm', exact=True).click()
+        page.wait_for_function('window.confirmed === true && !document.querySelector("#yesNoDialog")')
+        state['fail_next'].add('searchAccounts')
+        page.goto('http://portal.test/accounts')
+        page.locator('.table-error').wait_for()
+        page.locator('.table-error button').click()
+        page.wait_for_function("document.querySelector('#accountsTable').textContent.includes('Alex Morgan')")
+        assert page.locator('.table-error').count() == 0
+    else:
+        page.goto('http://portal.test/dashboard')
+        page.wait_for_load_state('networkidle')
+        page.get_by_role('button', name='Password activity', exact=True).click()
+        assert page.locator('#passwordActivitySection').is_visible()
+        assert page.locator('#btnPassword').get_attribute('aria-pressed') == 'true'
+        page.get_by_role('button', name='Session activity', exact=True).click()
+        assert page.locator('#sessionActivitySection').is_visible()
+        page.goto('http://portal.test/applications')
+        page.wait_for_load_state('networkidle')
+        page.get_by_label('Search applications').fill('unmatched')
+        assert page.locator('#applicationsEmpty').is_visible()
+        page.get_by_label('Search applications').fill('workspace')
+        page.get_by_role('button', name='View roles and permissions').click()
+        assert page.locator('#modalAppName').inner_text() == 'Workspace'
+        page.locator('#modalAppScopes .btn-close').click()
+        state['fail_next'].add('listAllAuthCredentialSlotsPublicData')
+        page.goto('http://portal.test/credentials')
+        page.locator('#credentialsError').wait_for()
+        assert not page.locator('#credentialsLoading').is_visible()
+        page.locator('#credentialsError button').click()
+        page.locator('#cred-card-0').wait_for()
+        assert not page.locator('#credentialsError').is_visible()
+    assert not state['errors'], '\n'.join(state['errors'])
+    context.close()
+    print(f'PASS: {portal_name} desktop/mobile layouts and interactions')
+
+
+def check_login(browser, screenshots):
+    """Check sign-in transitions, autofill labels, error announcements, and short screens."""
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
+    state = install_routes(context, 'login')
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    page.goto('http://portal.test/?app=Workspace')
+    page.wait_for_load_state('networkidle')
+    assert_fits(page, 'Sign in')
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'login-desktop.png'), full_page=True)
+    page.get_by_label('Username', exact=True).fill('alex')
+    state['fail_next'].add('preAuthorize')
+    page.get_by_role('button', name='Continue', exact=True).click()
+    page.wait_for_function("document.querySelector('#message').classList.contains('is-error')")
+    assert page.get_by_label('Username', exact=True).is_visible(), 'Failed sign-in lookup left no retry form'
+    page.get_by_role('button', name='Continue', exact=True).click()
+    page.get_by_label('Account password', exact=True).fill('wrong-password')
+    page.locator('#genericPasswordForm').get_by_role('button', name='Show password').click()
+    assert page.get_by_label('Account password', exact=True).get_attribute('type') == 'text'
+    page.locator('#genericPasswordForm').get_by_role('button', name='Hide password').click()
+    assert page.get_by_label('Account password', exact=True).get_attribute('type') == 'password'
+    page.get_by_role('button', name='Sign in', exact=True).click()
+    page.wait_for_function("document.querySelector('#message').classList.contains('is-error')")
+    assert 'Check your password' in page.locator('#message').inner_text()
+    assert page.get_by_label('Account password', exact=True).input_value() == ''
+    for width, height in [(390, 844), (320, 480)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        assert_fits(page, f'Sign in at {width}px')
+        assert page.evaluate("getComputedStyle(document.body).overflowY !== 'hidden'")
+    page.evaluate("hideAllScreens(); updateTextMessage('Set up your authenticator'); document.querySelector('#changeOtpScreen').classList.remove('d-none')")
+    assert page.locator('#changeOtpVerificationCode').get_attribute('inputmode') == 'numeric'
+    page.locator('#changeOtpCancelBtn').scroll_into_view_if_needed()
+    assert page.locator('#changeOtpCancelBtn').is_visible()
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'login-mobile-mfa.png'), full_page=True)
+    assert not state['errors'], '\n'.join(state['errors'])
+    context.close()
+    print('PASS: sign-in, credential failure feedback, and scrollable mobile MFA')
+
+
+def main():
+    """Run actual Bootstrap, jQuery and DataTables against all portal templates."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--chrome', default=shutil.which('google-chrome') or shutil.which('chromium'))
+    parser.add_argument('--screenshots', type=Path)
+    args = parser.parse_args()
+    if not args.chrome:
+        parser.error('Chrome or Chromium is required')
+    if not (WEB / 'global/assets/js/bootstrap.bundle.min.js').is_file():
+        parser.error('Run npm run build-assets in var/www first')
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=args.chrome, headless=True, args=['--no-sandbox'])
+        try:
+            check_portal(browser, 'admin', args.screenshots)
+            check_portal(browser, 'user', args.screenshots)
+            check_login(browser, args.screenshots)
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()
