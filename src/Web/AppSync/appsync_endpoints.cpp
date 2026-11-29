@@ -2,19 +2,17 @@
 
 #include <Mantids30/DataFormat/JWT/jwt.h>
 #include <Mantids30/DataFormat/JSON/json.h>
+#include <Mantids30/DataFormat/JSON/json_accessors_array.h>
 #include <Mantids30/Core/Helpers/random.h>
 #include <Mantids30/Runtime/Logs/applog.h>
 #include <Mantids30/Runtime/Logs/loglevels.h>
 #include <Mantids30/Protocol/HTTP/hdr_cookie.h>
 #include <Mantids30/Protocol/HTTP/httpv1_base.h>
 #include <Mantids30/Protocol/HTTP/rsp_status.h>
-
-#include <Mantids30/DataFormat/JSON/json.h>
 #include <boost/algorithm/string.hpp>
 #include <string>
 
 #include "IdentityManager/ds_account.h"
-#include <Mantids30/DataFormat/JSON/json_accessors_array.h>
 #include "globals.h"
 
 using namespace Mantids30;

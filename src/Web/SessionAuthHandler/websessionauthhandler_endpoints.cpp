@@ -12,7 +12,6 @@
 #include <boost/algorithm/string.hpp>
 #include <algorithm>
 #include <ctime>
-#include <Mantids30/DataFormat/JSON/json.h>
 #include <string>
 
 #include "IdentityManager/ds_authentication.h"
