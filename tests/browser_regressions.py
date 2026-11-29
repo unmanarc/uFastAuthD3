@@ -32,7 +32,7 @@ def main():
         "DT_RowData": {"appCreatorDisplayName": hostile, "appCreatorAccountUUID": "user"},
     }
     response = json.dumps({"data": [row], "draw": 1, "recordsTotal": 1, "recordsFiltered": 1})
-    html = '<!doctype html><html><body><span id="apptitle"></span>'
+    html = '<!doctype html><html><body><span id="apptitle"></span><span id="pageDescription"></span>'
     html += '<span id="mainview-application-directory-link"></span>'
     html += '<table id="applicationsTable"><thead><tr>' + "<th></th>" * 5 + '</tr></thead></table><pre id="result">WAITING</pre>'
     for library in ("jquery/dist/jquery.js", "datatables.net/js/dataTables.js"):
