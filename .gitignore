@@ -20,6 +20,9 @@ var/www/*/old/*
 var/www/node_modules*
 var/www/package-lock.json
 
+# Python bytecode cache
+__pycache__/
+
 # Build directories
 build/*
 borrame/*
