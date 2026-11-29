@@ -17,6 +17,15 @@ function showTextToast(textMessage, type) {
     toast.find('.toast-body').text(String(textMessage));
     $('.toast-container').append(toast);
     const bsToast = new bootstrap.Toast(toast[0], {autohide: !isError, delay: 5000});
+    let closing = false;
+    // Hover and dismissal can overlap the hide animation; allow only one disposal callback.
+    toast.on('hide.bs.toast', function (event) {
+        if (closing) {
+            event.preventDefault();
+            return;
+        }
+        closing = true;
+    });
     toast.one('hidden.bs.toast', function () {
         bsToast.dispose();
         toast.remove();
