@@ -1,0 +1,42 @@
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    /** @brief Load the selected role and populate its editor tabs. */
+    function populateRole() {
+        $.ajax({
+            url: '/api/v1/getRoleInfo',
+            type: 'GET',
+            contentType: 'application/json',
+            data: JSON.stringify(
+                { 
+                    appName: currentApplication,
+                    roleName: currentRole 
+                }),
+            success: function (response) {
+
+                $(`#roleName`).text(currentRole);
+
+                populateRoleDetails(response["details"]);
+                populateRoleScopes(response["scopes"]);
+                populateRoleAccounts(response["accounts"]);
+            },
+            error: commonFunctionError
+        });
+    }
+
+
+    /** @brief Select a role from its encoded ID and open the editor. */
+    function loadAndEditRole(b64RoleName) {
+        // Decode Base64 to plain text
+        currentRole = atob(b64RoleName);
+        populateRole();
+
+        $("#modalEditApplication").modal('hide');
+        $('#modalEditRole').modal('show');
+    }
+</script>

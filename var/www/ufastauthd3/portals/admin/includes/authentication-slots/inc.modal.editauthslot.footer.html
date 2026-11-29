@@ -1,0 +1,83 @@
+                        </div>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn bfsuccess btn-primary" onclick="javascript:ajaxEditAuthSlot()">Update
+                    Authentication Slot</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+
+    /** @brief Load a slot without carrying optional settings over from the previous edit. */
+    function editAuthSlot(slotId) {
+        let slot = authSlots[slotId];
+
+        $("#editSlotID").val(slotId);
+        $("#editDescription").val(slot['description']);
+        $("#editFunction").val(slot['passwordFunction']).trigger('change');
+        $("#editDefaultExpiration").val(slot['defaultExpirationSeconds'] ?? 0);
+        $("#editTotp2FAStepsToleranceWindow").val(slot['totp2FAStepsToleranceWindow'] ?? 0);
+        $("#editCanSkipWhenExpired").prop("checked", slot['canSkipWhenExpired'] ?? false);
+
+        // Parse and populate strength validation UI
+        parseStrengthJSON('#editStrengthForm', slot['strengthJSONValidator']);
+
+        updatePrettyTime('editDefaultExpiration', 'editDefaultExpirationPretty');
+
+        const isTotp = (slot['passwordFunction'] == 5);
+
+        if (isTotp) {
+            // TOTP: show totp tab, hide strength tab
+            $('#totp-tab-edit').show();
+            $('#strength-tab-edit').hide();
+        } else {
+            // Password function: show strength tab, hide totp tab
+            $('#strength-tab-edit').show();
+            $('#totp-tab-edit').hide();
+        }
+
+        // Reset all tab states to default (clear previous tab selection)
+        $('#myTabEdit .nav-link').removeClass('active');
+        $('#myTabContentEdit > .tab-pane').removeClass('show active');
+
+        // Set details tab as active default
+        $('#details-tab-edit').addClass('active');
+        $('#detailsEdit').addClass('show active');
+    }
+
+    function ajaxEditAuthSlot() {
+
+        $.ajax({
+            url: '/api/v1/updateAuthenticationSlot',
+            type: 'PATCH',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                slotId: parseInt($("#editSlotID").val()),
+                description: $("#editDescription").val(),
+                defaultExpirationSeconds: parseInt($("#editDefaultExpiration").val()),
+                canSkipWhenExpired: $("#editCanSkipWhenExpired").is(":checked"),
+                strengthJSONValidator: buildStrengthJSON('#editStrengthForm'),
+                totp2FAStepsToleranceWindow: parseInt($("#editTotp2FAStepsToleranceWindow").val())
+            }),
+            success: function (response, textStatus, xhr) {
+                $('#modalEditAuthSlot').modal('hide');
+                populateTable();
+                showTextToastSuccess("Slot updated successfully.");
+            },
+            error: commonFunctionError
+        });
+
+    }
+
+</script>

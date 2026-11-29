@@ -1,0 +1,125 @@
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script>
+    /** @brief Select the tabs available for the selected application. */
+    function updateTabVisibility(appName) {
+        const restrictedApp = "IAM_LOGINPORTAL";
+        const noDeleteApps = ["IAM_USRPORTAL", "IAM_ADMPORTAL"];
+        const isRestricted = (appName === restrictedApp);
+        const isNoDelete = noDeleteApps.includes(appName);
+
+        // References to the tab buttons
+        const detailsTab = $('#details-tab');
+        const brandingTab = $('#branding-tab');
+        const tokensTab = $('#tokens-tab');
+        const loginflowTab = $('#loginflow-tab');
+        const scopesTab = $('#scopes-tab');
+        const rolesTab = $('#roles-tab');
+        const accountsTab = $('#accounts-tab');
+        const activitiesTab = $('#activities-tab');
+        const advancedTab = $('#advanced-tab');
+
+        // All tab buttons
+        const allTabs = [detailsTab, brandingTab, tokensTab, loginflowTab, scopesTab, rolesTab, accountsTab, activitiesTab, advancedTab];
+
+        // Reset tab visibility and selection before applying application restrictions.
+        allTabs.forEach(tab => tab.parent().show());
+
+        // Clear the previous selection
+        allTabs.forEach(tab => tab.removeClass('active'));
+
+        // Reset tab contents within the application editor
+        $('#myTabContent .tab-pane').removeClass('show active');
+
+        // Select the details tab by default
+        detailsTab.addClass('active');
+        $('#details').addClass('show active');
+
+        // Apply application-specific restrictions
+        if (isRestricted) {
+            // Keep activities and branding available for the login portal.
+            const hiddenTabs = [detailsTab, tokensTab, loginflowTab, scopesTab, rolesTab, accountsTab, advancedTab];
+            hiddenTabs.forEach(tab => tab.parent().hide());
+
+            // Select the activities tab
+            detailsTab.removeClass('active');
+            $('#details').removeClass('show active');
+            activitiesTab.addClass('active');
+            $('#activities').addClass('show active');
+        } else if (isNoDelete) {
+            // Hide the advanced tab
+            advancedTab.parent().hide();
+        }
+        // Other applications retain the default details selection.
+    }
+
+    /** @brief Load the selected application and discard stale responses. */
+    function populateApplication() {
+        const requestedApplication = currentApplication;
+        const readVersion = ++applicationReadVersion;
+        const brandingVersion = applicationBrandingEditor.getVersion();
+        $.ajax({
+            url: '/api/v1/getApplicationInfo',
+            type: 'GET',
+            contentType: 'application/json',
+            data: JSON.stringify({ appName: currentApplication }),
+            success: function (response) {
+                if (requestedApplication !== currentApplication || readVersion !== applicationReadVersion) {
+                    return;
+                }
+                applicationBrandingEditor.refresh(requestedApplication, response.branding || {}, brandingVersion);
+                populateApplicationTokensConfig(response["tokenConfig"]);
+                populateApplicationDetails(response["details"], response["applicationAttributes"]);
+                populateApplicationScopes(response["applicationAttributes"]["canAdminModifyApplicationSecurityContext"]);
+                populateApplicationAccounts(response["accounts"]);
+                populateApplicationActivities(response["activities"]);
+                populateApplicationLoginFlow(response["loginFlow"]);
+                populateApplicationRoles();
+            },
+            error: commonFunctionError
+        });
+    }
+
+    /** @brief Check the selected application before loading its details. */
+    function ajaxValidateAndPopulateApplication() {
+        const requestedApplication = currentApplication;
+        $.ajax({
+            url: '/api/v1/doesApplicationExist',
+            type: 'GET',
+            contentType: 'application/json',
+            data: JSON.stringify({ appName: currentApplication }),
+            success: function (response) {
+                if (requestedApplication !== currentApplication) {
+                    return;
+                }
+                $(`#editApplicationName`).text(currentApplication);
+                populateApplication(currentApplication);
+            },
+            error: commonFunctionError
+        });
+    }
+
+    /** @brief Select an application from its encoded ID and populate the editor. */
+    function loadAndEditApplication(b64ApplicationName) {
+        // Decode Base64 to plain text
+        currentApplication = atob(b64ApplicationName);
+        applicationReadVersion++;
+        applicationBrandingEditor.load('', {});
+
+        ajaxValidateAndPopulateApplication();
+
+        // Apply tab visibility for the selected application
+        updateTabVisibility(currentApplication);
+
+        var hash = location.hash;
+        if (hash == "#applications") {
+            $('#applications-tab').trigger('click');
+        }
+
+    }
+</script>

@@ -55,6 +55,7 @@ void LoginPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpo
     //endpoints->addEndpoint(HTTP::Method::POST, "tempMFAToken", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr,&tempMFAToken);
 }
 
+/** @brief Return public login settings for the proxy application or requested application ID. */
 LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::getApplicationLoginPublicData(void *context, const RequestContext &request, ClientDetails &authClientDetails)
 {
     boost::json::object result;
@@ -75,7 +76,8 @@ LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::getApplicationLoginPubli
     }
     else
     {
-        appName = request.clientRequest->getVarsBySource(HTTP::Source::GET)->getTValue<std::string>("app");
+        // Browser API calls use the engine's JSON GET query convention.
+        appName = DataFormat::JSON::ASSTRING(*request.inputJSON, "app", "");
         result["mode"] = "DOMAIN";
     }
 

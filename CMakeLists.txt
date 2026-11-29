@@ -130,6 +130,17 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 
 if (UFASTAUTHD3_BUILD_TESTS)
     enable_testing()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(ufastauthd3_template_renderer tests/template_renderer.cpp)
+    target_include_directories(ufastauthd3_template_renderer PRIVATE ${Mantids30_Scripting_MantidsLang_INCLUDEDIR})
+    target_link_libraries(ufastauthd3_template_renderer ${Mantids30_Scripting_MantidsLang_LDFLAGS}
+        ${Mantids30_Scripting_JSONExprEval_LDFLAGS} ${Mantids30_DataFormat_JSON_LDFLAGS}
+        ${Mantids30_Core_Memory_LDFLAGS} ${Mantids30_Core_Helpers_LDFLAGS} Boost::json)
+    add_test(NAME mantidslang_templates COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_SOURCE_DIR}/tests/mantidslang_templates.py
+        --renderer $<TARGET_FILE:ufastauthd3_template_renderer>)
+    set_tests_properties(mantidslang_templates PROPERTIES TIMEOUT 30
+        ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_INSTALL_PREFIX}/lib:${CMAKE_INSTALL_PREFIX}/lib64:$ENV{LD_LIBRARY_PATH}")
     set(REGRESSION_SOURCES ${EDV_SOURCE_FILES} ${EDV_SOURCE_FILES2})
     list(REMOVE_DUPLICATES REGRESSION_SOURCES)
     list(REMOVE_ITEM REGRESSION_SOURCES "${CMAKE_SOURCE_DIR}/src/main.cpp")

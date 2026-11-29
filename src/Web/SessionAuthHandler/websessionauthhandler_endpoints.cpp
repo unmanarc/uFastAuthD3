@@ -10,6 +10,8 @@
 #include <Mantids30/Protocol/HTTP/rsp_status.h>
 
 #include <boost/algorithm/string.hpp>
+#include <algorithm>
+#include <ctime>
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <string>
 
@@ -224,6 +226,7 @@ bool WebSessionAuthHandler_Endpoints::validateAndDecodeRefreshToken(const std::s
     return true;
 }
 
+/** @brief Return account details and the remaining access-token lifetime for browser initialization. */
 WebSessionAuthHandler_Endpoints::APIReturn WebSessionAuthHandler_Endpoints::getUserPublicData(void *context, const RequestContext &request, ClientDetails &authClientDetails)
 {
     std::string_view userUUID = request.jwtToken->getSubject();
@@ -239,6 +242,8 @@ WebSessionAuthHandler_Endpoints::APIReturn WebSessionAuthHandler_Endpoints::getU
     }
 
     return boost::json::value{
+        // Use the authenticated token's remaining lifetime, never its original duration.
+        {"maxAge",            std::max<int64_t>(0, static_cast<int64_t>(request.jwtToken->getExpirationTime()) - static_cast<int64_t>(time(nullptr)))},
         {"logins",            loginsArray},
         // 2-4. Get the display name from the identity manager
         {"displayName",       identityManager->accounts->getAccountDisplayName(userUUID)},

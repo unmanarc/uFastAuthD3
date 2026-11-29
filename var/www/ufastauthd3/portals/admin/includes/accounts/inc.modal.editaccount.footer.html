@@ -1,0 +1,46 @@
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script>
+
+    /** @brief Reload the selected account editor. */
+    function refreshAccount() {
+        ajaxValidateAndPopulateAccount();
+    }
+
+    /** @brief Load the account name and refresh its editor tabs. */
+    function ajaxValidateAndPopulateAccount() {
+        $.ajax({
+            url: '/api/v1/getAccountDisplayName',
+            type: 'GET',
+            contentType: 'application/json',
+            data: JSON.stringify({ accountUUID: currentAccountUUID }),
+            success: function (response) {
+                $(`#editAccountDisplayName`).text(response.displayName);
+                populateAccountDetails();
+                populateAccountApplications();
+                populateAccountCredentials();
+            },
+            error: commonFunctionError
+        });
+    }
+
+
+    /** @brief Select an account from its encoded ID and populate the editor. */
+    function loadAndEditAccount(b64AccountUUID) {
+        // Decode Base64 to plain text
+        currentAccountUUID = atob(b64AccountUUID);
+
+        ajaxValidateAndPopulateAccount();
+
+        var hash = location.hash;
+        if (hash == "#applications") {
+            $('#applications-tab').trigger('click');
+        }
+    }
+
+</script>

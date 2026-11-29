@@ -1,0 +1,38 @@
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    /** @brief Load the selected activity and authentication schemes. */
+    function populateActivity() {
+        $.ajax({
+            url: '/api/v1/getActivityInfo',
+            type: 'GET',
+            contentType: 'application/json',
+            data: JSON.stringify(
+                { 
+                    appName: currentApplication,
+                    activityName: currentActivity 
+                }),
+            success: function (response) {
+                $(`#activityName`).text(currentActivity);
+                populateActivityDetails(response["details"],response["allActivities"]);
+                populateActivitySchemes(response["schemes"],response["leftSchemes"],response["defaultScheme"]);
+            },
+            error: commonFunctionError
+        });
+    }
+
+    /** @brief Select an activity from the directory and open its editor. */
+    function editApplicationActivity(internalId) {
+        currentActivity = $(`#ulist-activity-name-${internalId}`).text();
+
+        populateActivity();
+
+        $("#modalEditApplication").modal('hide');
+        $('#modalEditActivity').modal('show');
+    }
+</script>
