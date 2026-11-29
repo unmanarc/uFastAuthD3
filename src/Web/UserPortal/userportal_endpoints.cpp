@@ -3,6 +3,7 @@
 #include "globals.h"
 
 #include <algorithm>
+#include <array>
 #include <boost/algorithm/string/join.hpp>
 #include <cinttypes>
 #include <ctime>
@@ -255,12 +256,21 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::searchAccountCredentialsAc
     return Globals::getIdentityManager()->authController->searchAccountCredentialsActivity(accountUUID, *request.inputJSON);
 }
 
+/** @brief Validate the requested status before searching the authenticated account's sessions. */
 UserPortal_Endpoints::APIReturn UserPortal_Endpoints::searchAccountSessions(void *context, const RequestContext &request, ClientDetails &clientDetails)
 {
+    static constexpr std::array<std::string_view, 6> statuses{"all", "open", "active", "idle", "closed", "expired"};
+    const auto &status = DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "sessionStatus");
+    if (DataFormat::JSON::HAS_MEMBER(*request.inputJSON, "sessionStatus")
+        && (!status.is_string() || std::find(statuses.begin(), statuses.end(), DataFormat::JSON::ASSTRING_D(status, "")) == statuses.end()))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_session_status", "Unknown session status filter"};
+    }
     std::string_view accountUUID = request.jwtToken->getSubject();
     return Globals::getIdentityManager()->authController->searchAccountSessions(accountUUID, *request.inputJSON);
 }
 
+/** @brief Return the authenticated account's last login and recorded source information. */
 boost::json::value getLastLoginJSON(const RequestContext &request)
 {
     std::string_view accountUUID = request.jwtToken->getSubject();
@@ -272,6 +282,8 @@ boost::json::value getLastLoginJSON(const RequestContext &request)
     return boost::json::object{
         {"timestamp", timestampValue},
         {"appName",   appNameValue},
+        {"loginIP", lastLoginOpt.lastAccess ? boost::json::value(lastLoginOpt.lastAccess->ipAddress) : boost::json::value{}},
+        {"loginUserAgent", lastLoginOpt.lastAccess ? boost::json::value(lastLoginOpt.lastAccess->userAgent) : boost::json::value{}},
     };
 }
 
