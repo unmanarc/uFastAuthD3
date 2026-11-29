@@ -220,8 +220,10 @@ def api_response(endpoint, arguments):
         return {"lastLogin": {"timestamp": 1795946700, "loginIP": "2001:db8::10",
                               "loginUserAgent": "Mozilla/5.0 Firefox/132.0"}, "activeSessionsCount": 2,
                 "activePasswordSlots": {"used": 2, "total": 3}, "applicationsCount": 3}
+    if endpoint == 'getProfileImage':
+        return {'image': None}
     if endpoint == 'getAccountDetailFieldsValues':
-        return [{"name": name, "description": description, "type": field_type, "value": value}
+        return [{"name": name, "description": description, "type": field_type, "value": value, "extendedAttribs": {"security": {"canUserEdit": True}}}
                 for name, description, field_type, value in [
                     ('name', 'Display name', 'TEXTLINE', 'Alex Morgan'),
                     ('email', 'Email address', 'EMAIL', 'alex@example.test'),

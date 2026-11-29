@@ -1,4 +1,5 @@
 #include "IdentityManager/identitymanager_db.h"
+#include "IdentityManager/accountimage.h"
 #include "Web/LoginPortal/loginportal_endpoints.h"
 #include "Web/SessionAuthHandler/websessionauthhandler_endpoints.h"
 #include "Web/UserPortal/userportal_endpoints.h"
@@ -884,6 +885,136 @@ static void testAdminLogs(Fixture &f)
     f.exec("RELEASE admin_logs_test");
 }
 
+/** @brief Exercise photo policy, bounded container readers, persistence, identity isolation and authenticated reads. */
+static void testAccountImages(Fixture &f)
+{
+    const auto previousDisplayName = f.identity->accounts->getAccountDisplayName("user-uuid");
+    auto field = f.identity->accounts->getAccountDetailField("PROFILE_IMAGE");
+    require(field && field->fieldType == "IMAGE" && field->canUserEdit(), "Default photo field missing");
+    const std::string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkYPjPwMDAxMDAwMDAAAALHwEDmIWXfgAAAABJRU5ErkJggg==";
+    const std::string jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxyiiiv3E8w//Z";
+    const std::string gif = "data:image/gif;base64,R0lGODdhAgACAIEAAAAA/wAAAAAAAAAAACwAAAAAAgACAAAIBgABCAQQEAA7";
+    for (const auto &value : {png, jpeg, gif})
+    {
+        require(AccountImage::validate(value, field->extendedAttributes), "Raster container validation failed: " + value.substr(0, value.find(';')));
+    }
+    for (const auto &bad : {std::string("https://example.test/photo.png"), std::string("data:image/svg+xml;base64,PHN2Zz4="),
+            std::string("data:image/png;base64,aGVsbG8="), png + "garbage", png + "\n",
+            std::string("data:image/jpeg;base64,") + png.substr(png.find(',') + 1),
+            std::string("data:image/png;base64,") + std::string(3 * 1024 * 1024, 'A'), gif.substr(0, gif.size() - 4)})
+    {
+        require(!AccountImage::validate(bad, field->extendedAttributes), "Unsafe image accepted: " + bad.substr(0, 50));
+    }
+    // Every proper prefix of these complete containers must fail without reading past the input.
+    for (const auto &image : {png, jpeg, gif})
+    {
+        const auto separator = image.find(',') + 1;
+        const auto bytes = Core::Helpers::Encoders::decodeFromBase64(image.substr(separator));
+        for (size_t size = 0; size < bytes.size(); ++size)
+        {
+            const auto truncated = image.substr(0, separator) + Core::Helpers::Encoders::encodeToBase64(std::string_view(bytes).substr(0, size));
+            require(!AccountImage::validate(truncated, field->extendedAttributes), "Truncated container accepted");
+        }
+    }
+    auto mutate = [](const std::string &image, size_t offset, unsigned char value) {
+        const auto separator = image.find(',') + 1;
+        auto bytes = Core::Helpers::Encoders::decodeFromBase64(image.substr(separator));
+        bytes.at(offset) = static_cast<char>(value);
+        return image.substr(0, separator) + Core::Helpers::Encoders::encodeToBase64(bytes);
+    };
+    require(!AccountImage::validate(mutate(png, 8, 0xff), field->extendedAttributes), "PNG chunk length overflow accepted");
+    require(!AccountImage::validate(mutate(png, 29, 0), field->extendedAttributes), "PNG CRC mismatch accepted");
+    require(!AccountImage::validate(mutate(jpeg, 4, 0xff), field->extendedAttributes), "JPEG segment length overflow accepted");
+    require(!AccountImage::validate(mutate(gif, 7, 0xff), field->extendedAttributes), "GIF dimensions outside policy accepted");
+    require(!AccountImage::validate(mutate(gif, 36, 0xff), field->extendedAttributes), "GIF sub-block overflow accepted");
+    require(!AccountImage::validate(png, boost::json::object{}), "Missing image limits silently used hardcoded defaults");
+    auto incomplete = *field;
+    incomplete.extendedAttributes.as_object().at("image").as_object().erase("maxBytes");
+    require(!AccountImage::validDefinition(incomplete), "Image definition accepted missing upload limits");
+    auto policy = field->extendedAttributes;
+    policy.as_object().at("image").as_object()["maxWidth"] = 1;
+    require(!AccountImage::validate(png, policy), "Dimension policy ignored");
+    policy = field->extendedAttributes;
+    policy.as_object().at("image").as_object()["maxBytes"] = 10;
+    require(!AccountImage::validate(png, policy), "Upload byte policy ignored");
+    policy = field->extendedAttributes;
+    policy.as_object().at("image").as_object()["mimeTypes"] = boost::json::array{"image/jpeg"};
+    require(!AccountImage::validate(png, policy), "Allowed MIME policy ignored");
+    field->isLoginIdentifier = true;
+    field->isUnique = true;
+    require(!f.identity->accounts->createAccountDetailField(f.client, "user-uuid", "UNSAFE_IMAGE", *field), "Image allowed as login identifier");
+    field->isLoginIdentifier = false;
+    field->isUnique = false;
+    field->extendedAttributes.as_object().at("visibility").as_object()["includeInToken"] = true;
+    require(f.identity->accounts->updateAccountDetailField(f.client, "user-uuid", "PROFILE_IMAGE", *field) ==
+        IdentityManager::Accounts::UpdateAccountDetailFieldResult::SUCCESS, "Update image definition");
+    auto update = [&](const std::string &value) {
+        return f.identity->accounts->updateAccountDetailFieldValues(f.client, "user-uuid", "user-uuid", {{"PROFILE_IMAGE", value}}, false);
+    };
+    for (const auto &original : {jpeg, gif, png})
+    {
+        require(update(original).status == UpdateAccountDetailFieldValuesResult::Status::SUCCESS, "Authenticated photo update failed");
+        require(f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value == original,
+            "Original image bytes or MIME type changed before storage");
+    }
+    const auto stored = f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value;
+    require(stored && *stored == png, "Stored image differs from the original upload");
+    require(update(*stored).status == UpdateAccountDetailFieldValuesResult::Status::SUCCESS, "Unchanged image could not be saved");
+    // Tightening a saved policy must reject even an unchanged image, without replacing the stored value.
+    field->extendedAttributes.as_object().at("image").as_object()["maxWidth"] = 1;
+    require(f.identity->accounts->updateAccountDetailField(f.client, "user-uuid", "PROFILE_IMAGE", *field) ==
+        IdentityManager::Accounts::UpdateAccountDetailFieldResult::SUCCESS, "Tighten image policy");
+    require(update(*stored).status == UpdateAccountDetailFieldValuesResult::Status::IMAGE_VALIDATION_FAILED &&
+        f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value == stored,
+        "Noncompliant image was accepted under the updated policy");
+    field->extendedAttributes.as_object().at("image").as_object()["maxWidth"] = 4096;
+    require(f.identity->accounts->updateAccountDetailField(f.client, "user-uuid", "PROFILE_IMAGE", *field) ==
+        IdentityManager::Accounts::UpdateAccountDetailFieldResult::SUCCESS, "Restore image policy");
+    require(f.identity->accounts->updateAccountDetailFieldValues(f.client, "user-uuid", "user-uuid", {}, false).status ==
+        UpdateAccountDetailFieldValuesResult::Status::SUCCESS &&
+        f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value == stored,
+        "Omitted image was erased while saving other fields");
+    require(update("javascript:bad").status == UpdateAccountDetailFieldValuesResult::Status::IMAGE_VALIDATION_FAILED, "Invalid upload did not fail");
+    require(f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value == stored, "Invalid upload destroyed previous image");
+    require(f.identity->accounts->getAccountDetailFieldValues("user-uuid", AccountDetailsToShow::TOKEN).count("PROFILE_IMAGE") == 0, "Photo leaked into token claims");
+    require(!f.identity->accounts->getAccountUUIDByAccountName(*stored), "Photo became a login identifier");
+    require(f.identity->accounts->getAccountDisplayName("user-uuid") == previousDisplayName, "Photo changed login display name");
+    for (const bool admin : {false, true})
+    {
+        auto endpoints = std::make_shared<Endpoints>();
+        if (admin)
+        {
+            AdminPortal_Endpoints::addEndpoints(endpoints);
+        }
+        else
+        {
+            UserPortal_Endpoints::addEndpoints(endpoints);
+        }
+        HTTPv1_Base::Request http;
+        JWT::Token actor;
+        actor.setSubject("user-uuid");
+        RequestContext request;
+        request.clientRequest = &http;
+        request.jwtToken = &actor;
+        boost::json::value input = boost::json::object{{"accountUUID", "other-user"}};
+        request.explicitInputJSON = &input;
+        APIReturn response;
+        require(endpoints->handleEndpoint(Method::GET, "getProfileImage", request, {}, false, {}, &response) ==
+            Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Photo endpoint allowed anonymous access");
+        Server::WebRESTFul::Security::ReceivedAuth authenticated;
+        authenticated.hasVerifiedJWTAccessTokenCookie = true;
+        require(endpoints->handleEndpoint(Method::GET, "getProfileImage", request, {}, false, authenticated, &response) ==
+            Endpoints::HandleResult::SUCCESS && DataFormat::JSON::ASSTRING(*response.responseJSON(), "image", "") == *stored,
+            "Photo endpoint did not use authenticated subject");
+        require(response.httpExtraHeaders.at("Cache-Control") == "no-store", "Private photo response was cacheable");
+        actor.setSubject("other-user");
+        require(endpoints->handleEndpoint(Method::GET, "getProfileImage", request, {}, false, authenticated, &response) ==
+            Endpoints::HandleResult::SUCCESS && response.responseJSON()->as_object().at("image").is_null(), "Photo crossed account boundary");
+    }
+    require(update("").status == UpdateAccountDetailFieldValuesResult::Status::SUCCESS &&
+        f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value.value_or("").empty(), "Photo removal failed");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -902,6 +1033,7 @@ int main()
         testLastLoginDetails(*fixture);
         testApplicationBranding(*fixture);
         testAccountFieldDirectory(*fixture);
+        testAccountImages(*fixture);
         std::cout << "Security regression tests passed\n";
         return 0;
     }
