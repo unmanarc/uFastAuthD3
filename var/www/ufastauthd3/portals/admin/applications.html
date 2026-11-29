@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 
 <script>
   document.getElementById("apptitle").textContent = "Applications";
@@ -109,19 +112,37 @@
   });
 </script>
 
-<!--<%include:/includes/applications/inc.modal.newapplication.html%>-->
-<!--<%include:/includes/applications/inc.modal.editapplication.html%>-->
+{{#render[/includes/applications/inc.modal.newapplication.html]!}}
+{{#render[/includes/applications/inc.modal.editapplication.header.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_details.html]!}}
+{{#render[/includes/applications/edit/inc.application.branding.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_scopes.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_tokens.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_loginflow.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_activities.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_roles.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_accounts.html]!}}
+{{#render[/includes/applications/edit/inc.modal.editapplication_advanced.html]!}}
+{{#render[/includes/applications/inc.modal.editapplication.footer.html]!}}
 
-<!--<%include:/includes/applications/roles/inc.modal.newrole.html%>-->
-<!--<%include:/includes/applications/roles/inc.modal.editrole.html%>-->
+{{#render[/includes/applications/roles/inc.modal.newrole.html]!}}
+{{#render[/includes/applications/roles/inc.modal.editrole.header.html]!}}
+{{#render[/includes/applications/roles/inc.modal.editrole_details.html]!}}
+{{#render[/includes/applications/roles/inc.modal.editrole_scopes.html]!}}
+{{#render[/includes/applications/roles/inc.modal.editrole_accounts.html]!}}
+{{#render[/includes/applications/roles/inc.modal.editrole.footer.html]!}}
 
-<!--<%include:/includes/applications/activities/inc.modal.newactivity.html%>-->
-<!--<%include:/includes/applications/activities/inc.modal.editactivity.html%>-->
+{{#render[/includes/applications/activities/inc.modal.newactivity.html]!}}
+{{#render[/includes/applications/activities/inc.modal.editactivity.header.html]!}}
+{{#render[/includes/applications/activities/inc.modal.editactivity_details.html]!}}
+{{#render[/includes/applications/activities/inc.modal.editactivity_schemes.html]!}}
+{{#render[/includes/applications/activities/inc.modal.editactivity.footer.html]!}}
 
-<!--<%include:/includes/applications/scopes/inc.modal.newscope.html%>-->
+{{#render[/includes/applications/scopes/inc.modal.newscope.html]!}}
 
 
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}
 
 
 

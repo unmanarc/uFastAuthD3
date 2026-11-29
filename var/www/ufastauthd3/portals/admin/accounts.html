@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 
 <script>
 
@@ -259,10 +262,17 @@
 </script>
 
 
-<!--<%include:/includes/accounts/inc.modal.newaccount.html%>-->
-<!--<%include:/includes/accounts/inc.modal.editaccount.html%>-->
+{{#render[/includes/accounts/inc.modal.newaccount.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount.header.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount_credentials.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount_details.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount_applications.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount_advanced.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount_logs.html]!}}
+{{#render[/includes/accounts/inc.modal.editaccount.footer.html]!}}
 
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}
 
 
 

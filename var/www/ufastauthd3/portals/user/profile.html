@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.links.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 <script>
   document.getElementById("apptitle").textContent = "Personal information";
   document.getElementById("pageDescription").textContent = "Review your profile and keep your account details up to date.";
@@ -261,4 +264,5 @@
     loadProfile();
   });
 </script>
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

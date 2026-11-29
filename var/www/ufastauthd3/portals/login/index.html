@@ -31,8 +31,6 @@
     <link rel="stylesheet" href="assets/css/login.css" type="text/css">
     
     <script>
-        //<%jfunc/ufad3_loginMode:GET/v1/getApplicationLoginPublicData({})%>//
-        //<%jvar/softwareVersion:softwareVersion%>//
         let appName = null;
     </script>
 
@@ -88,19 +86,21 @@
                             </div>
 
                             <div id="screenContent">
+                                <button type="button" id="retryLoginSettings" class="btn btn-outline-primary w-100 d-none mb-3"
+                                    onclick="window.location.reload()">Try again</button>
                                 <!-- Screen 1: Username Input -->
                                 <form id="usernameForm">
                                     <div class="mb-2">
                                         <label for="username" class="form-label">Username</label>
                                         <input type="text" class="form-control" id="username"
                                             name="username" aria-describedby="message" placeholder="Enter your username" autocomplete="username"
-                                            autocapitalize="none" spellcheck="false" required>
+                                            autocapitalize="none" spellcheck="false" required disabled>
                                     </div>
 
                                     <div class="text-center mt-3 mb-3">
                                         <div class="form-check form-switch d-flex justify-content-center">
                                             <input class="form-check-input" type="checkbox" role="switch" id="keepAuthenticated"
-                                                style="margin-top: 4px;">
+                                                style="margin-top: 4px;" disabled>
                                             <label class="form-check-label text-muted" for="keepAuthenticated"
                                                 style="font-size: 0.85rem;">
                                                 &nbsp;&nbsp;Keep me signed in
@@ -110,7 +110,7 @@
 
 
 
-                                    <button type="submit" class="btn btn-primary w-100">Continue</button>
+                                    <button type="submit" class="btn btn-primary w-100" disabled>Continue</button>
                                 </form>
 
                                 <!-- Screen 2: Generic Input -->
@@ -293,7 +293,7 @@
 
 
                     <footer class="login-footer">
-                        <p><i class="fa-solid fa-lock" aria-hidden="true"></i> uFastAuthD3 <span id="version"></span></p>
+                        <p><i class="fa-solid fa-lock" aria-hidden="true"></i> uFastAuthD3 <span id="version">{{#print_htmlescaped[$software.version]!}}</span></p>
                         <p>Licensed under SSPLv1 · <a href="https://github.com/unmanarc/libMantids30"
                             target="_blank" rel="noopener">Powered by libMantids3<span class="visually-hidden"> (opens in a new tab)</span></a></p>
                     </footer>

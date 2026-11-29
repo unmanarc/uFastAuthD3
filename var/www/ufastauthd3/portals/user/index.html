@@ -1,6 +1,10 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.links.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 <script>
     document.getElementById("apptitle").innerHTML = "User Portal - Unmanarc's Fast Authentication Daemon";
     document.location = "/dashboard";
 </script>
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

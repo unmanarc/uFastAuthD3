@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 
 <script>
     document.getElementById("apptitle").textContent = "Authentication slots";
@@ -196,7 +199,13 @@
     });
 </script>
 
-<!--<%include:/includes/authentication-slots/inc.modal.editauthslot.html%>-->
-<!--<%include:/includes/authentication-slots/inc.modal.newauthslot.html%>-->
+{{#render[/includes/authentication-slots/inc.pass_strength_js.html]!}}
+{{#render[/includes/authentication-slots/inc.modal.editauthslot.header.html]!}}
+{{#render[/includes/authentication-slots/inc.pass_strength.html]!}}
+{{#render[/includes/authentication-slots/inc.modal.editauthslot.footer.html]!}}
+{{#render[/includes/authentication-slots/inc.modal.newauthslot.header.html]!}}
+{{#render[/includes/authentication-slots/inc.pass_strength.html]!}}
+{{#render[/includes/authentication-slots/inc.modal.newauthslot.footer.html]!}}
 
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

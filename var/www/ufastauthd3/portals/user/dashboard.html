@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.links.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 <script>
   document.getElementById("apptitle").textContent = "Account overview";
   document.getElementById("pageDescription").textContent = "Review your account security, active sessions, and recent activity.";
@@ -115,11 +118,6 @@
 </div>
 
 <!-- Modal Includes -->
-<!-- <%include:/includes/modals/dashboard/inc.modal.changepassword.html%>-->
-<!-- <%include:/includes/modals/dashboard/inc.modal.profilesettings.html%>-->
-<!-- <%include:/includes/modals/dashboard/inc.modal.sessions.html%>-->
-<!-- <%include:/includes/modals/dashboard/inc.modal.activitylogs.html%>-->
-<!-- <%include:/includes/modals/dashboard/inc.modal.ipaddresses.html%>-->
 
 <!-- Dashboard JavaScript -->
 <script>
@@ -363,4 +361,5 @@
 
   });
 </script>
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

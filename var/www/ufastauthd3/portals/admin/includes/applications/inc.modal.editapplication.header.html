@@ -1,0 +1,74 @@
+<script>
+    let currentApplication = "";
+    let applicationReadVersion = 0;
+</script>
+
+<div class="modal fade" id="modalEditApplication" data-bs-backdrop="static" data-bs-keyboard="true" tabindex="-1"
+    aria-labelledby="modalEditApplicationLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalEditApplicationLabel"><span id="editApplicationIcon"></span> Edit
+                    Application - <b><span id="editApplicationName" class="text-primary"></span><i
+                            class="fas fa-exclamation-triangle text-danger ms-2" id="applicationNameWarning"
+                            style="display: none;" title=""></i></span></b></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="nav nav-tabs" id="myTab" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active" id="details-tab" data-bs-toggle="tab"
+                            data-bs-target="#details" type="button" role="tab" aria-controls="details"
+                            aria-selected="true">Details</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="branding-tab" data-bs-toggle="tab"
+                            data-bs-target="#applicationBranding" type="button" role="tab" aria-controls="applicationBranding"
+                            aria-selected="false">Branding</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="tokens-tab" data-bs-toggle="tab"
+                            data-bs-target="#tokens" type="button" role="tab" aria-controls="tokens"
+                            aria-selected="false">JWT &amp; Sessions</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="loginflow-tab" data-bs-toggle="tab"
+                            data-bs-target="#loginflow" type="button" role="tab" aria-controls="loginflow"
+                            aria-selected="false">Login Flow Configuration</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="scopes-tab" data-bs-toggle="tab"
+                            data-bs-target="#scopes" type="button" role="tab" aria-controls="scopes"
+                            aria-selected="false">Scopes</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="roles-tab" data-bs-toggle="tab" data-bs-target="#roles"
+                            type="button" role="tab" aria-controls="roles"
+                            aria-selected="false">Roles</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="accounts-tab" data-bs-toggle="tab"
+                            data-bs-target="#accounts" type="button" role="tab" aria-controls="accounts"
+                            aria-selected="false">Accounts</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="activities-tab" data-bs-toggle="tab"
+                            data-bs-target="#activities" type="button" role="tab" aria-controls="activities"
+                            aria-selected="false">Activities and Authentication Schemes</button>
+                    </li>
+
+                    <li class="nav-item">
+                        <button class="nav-link" id="advanced-tab" data-bs-toggle="tab"
+                            data-bs-target="#advanced" type="button" role="tab" aria-controls="advanced"
+                            aria-selected="false">Advanced Controls</button>
+                    </li>
+                </ul>
+
+                <div class="tab-content" id="myTabContent">

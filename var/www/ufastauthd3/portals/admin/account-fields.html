@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 
 <script>
   document.getElementById("apptitle").textContent = "Account fields";
@@ -246,5 +249,6 @@
   });
 </script>
 
-<!--<%include:/includes/account-fields/inc.modal.newaccountfield.html%>-->
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/account-fields/inc.modal.newaccountfield.html]!}}
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

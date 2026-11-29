@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.links.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 <script>
   document.getElementById("apptitle").textContent = "My applications";
   document.getElementById("pageDescription").textContent = "Explore your applications and review your assigned roles and permissions.";
@@ -187,6 +190,7 @@
 </script>
 
 <!-- Modal Include: App Scopes -->
-<!--<%include:/includes/modals/applications/inc.modal.appscopes.html%>-->
+{{#render[/includes/modals/applications/inc.modal.appscopes.html]!}}
 
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

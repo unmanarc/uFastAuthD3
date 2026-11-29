@@ -1,4 +1,7 @@
-<!--<%include:/includes/inc.main.header.html%>-->
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
 
 <script>
     document.getElementById("apptitle").textContent = "Authentication schemes";
@@ -131,7 +134,8 @@
     populateTable();
 </script>
 
-<!--<%include:/includes/authentication-schemes/inc.modal.editauthscheme.html%>-->
-<!--<%include:/includes/authentication-schemes/inc.modal.newauthscheme.html%>-->
+{{#render[/includes/authentication-schemes/inc.modal.editauthscheme.html]!}}
+{{#render[/includes/authentication-schemes/inc.modal.newauthscheme.html]!}}
 
-<!--<%include:/includes/inc.main.footer.html%>-->
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}
