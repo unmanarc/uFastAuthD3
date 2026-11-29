@@ -14,7 +14,7 @@ function commonFunctionError(xhr, status, error) {
 async function ajaxLoadInfo() {
   const account = await ufad3SessionReady;
   if (account) {
-    $('#welcome').text(account.displayName);
+    portalUI.setAccountName(account.displayName);
   }
 }
 

@@ -48,21 +48,30 @@
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="portal-header">
         <nav class="navbar navbar-dark" aria-label="Account navigation">
-            <div class="container-fluid">
-                <a class="navbar-brand" href="/" aria-label="uFastAuthD3 home">
-                    <img src="local/images/logo-transparent.png" height="32" alt="uFastAuthD3">
-                    <span class="portal-brand-label">Administration</span>
-                </a>
-                <div class="d-flex align-items-center gap-2">
+            <div class="portal-header-inner">
+                <div class="portal-identity">
+                    <a class="navbar-brand" href="/" aria-label="uFastAuthD3 home">
+                        <img src="local/images/logo-transparent.png" width="1944" height="267" alt="uFastAuthD3">
+                    </a>
+                    <div class="portal-context">
+                        <span class="portal-context-eyebrow">Identity &amp; access</span>
+                        <span class="portal-context-title">Administration</span>
+                    </div>
+                </div>
+                <div class="portal-header-actions">
                     <button class="btn sidebar-toggle d-lg-none" type="button" data-bs-toggle="collapse"
-                        data-bs-target="#portalSidebar" aria-controls="portalSidebar" aria-expanded="false">
-                        <i class="fa-solid fa-bars" aria-hidden="true"></i> Menu
+                        data-bs-target="#portalSidebar" aria-controls="portalSidebar" aria-expanded="false" aria-label="Toggle navigation">
+                        <i class="fa-solid fa-bars" aria-hidden="true"></i>
                     </button>
-                    <div class="dropdown">
-                        <button class="btn profile-toggle dropdown-toggle" type="button" id="profileMenu"
-                            data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="fa-solid fa-circle-user" aria-hidden="true"></i>
-                            <span id="welcome">My account</span>
+                    <div class="dropdown portal-account">
+                        <button class="btn profile-toggle" type="button" id="profileMenu"
+                            data-bs-toggle="dropdown" aria-expanded="false" aria-label="Open account menu">
+                            <span class="portal-avatar" id="accountAvatar" aria-hidden="true"><i class="fa-solid fa-user" aria-hidden="true"></i></span>
+                            <span class="portal-account-copy">
+                                <span class="portal-account-caption">Signed in as</span>
+                                <span id="welcome">My account</span>
+                            </span>
+                            <i class="fa-solid fa-chevron-down portal-account-chevron" aria-hidden="true"></i>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="profileMenu">
                             <li><a class="dropdown-item" href="https://iamuser.localhost:11443/" target="_blank" rel="noopener">

@@ -5,6 +5,8 @@
     --portal-accent: #096caa;
     --portal-border: #dde5ee;
     --portal-surface: #ffffff;
+    --portal-frame-width: 120rem;
+    --portal-frame-gutter: 2rem;
     --bs-primary: #096caa;
     --bs-primary-rgb: 9, 108, 170;
     --bs-link-color: #096caa;
@@ -49,60 +51,190 @@ a:hover {
     transform: translateY(0);
 }
 
-/* Keep the header in document flow so zoom and expanded names cannot cover content. */
+/* Share the content frame so the masthead stays aligned even on ultrawide displays.
+   Keep it in document flow so zoom and expanded menus never cover page headings. */
 .portal-header {
-    background: #14273f;
-    border-bottom: 3px solid #299bcf;
+    position: relative;
+    background: radial-gradient(ellipse at 20% 0%, #173d55 0%, transparent 55%), #101f31;
+    border-bottom: 1px solid #ffffff14;
+    box-shadow: 0 3px 18px #1020320d;
+}
+
+.portal-header::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #3ab5de66 35%, #3ab5de22 75%, transparent);
+    pointer-events: none;
 }
 
 .portal-header .navbar {
-    min-height: 4.5rem;
-    padding: .75rem 1.5rem;
+    padding: 0;
+}
+
+.portal-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2rem;
+    width: 100%;
+    max-width: var(--portal-frame-width);
+    min-height: 7rem;
+    margin-inline: auto;
+    padding: 1.25rem var(--portal-frame-gutter);
+}
+
+.portal-identity {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    min-width: 0;
 }
 
 .portal-header .navbar-brand {
     display: flex;
     align-items: center;
-    gap: 1.25rem;
+    flex: 0 0 auto;
     margin: 0;
+    padding: 0;
+    border-radius: .25rem;
 }
 
-.navbar-brand img {
-    max-width: 10rem;
-    object-fit: contain;
+.portal-header .navbar-brand img {
+    display: block;
+    width: 17rem;
+    max-width: 100%;
+    height: auto;
 }
 
-.portal-brand-label {
-    border-left: 1px solid #526278;
-    padding-left: 1.25rem;
-    color: #d4e2ef;
-    font-size: .875rem;
-    font-weight: 500;
+.portal-context {
+    display: grid;
+    gap: .3rem;
+    padding-left: 2rem;
+    border-left: 1px solid #a4c8e02e;
+    line-height: 1.2;
+    white-space: nowrap;
 }
 
-.profile-toggle,
-.sidebar-toggle {
-    --bs-btn-color: #eef6ff;
-    --bs-btn-hover-color: #fff;
-    --bs-btn-hover-bg: #2b4059;
-    --bs-btn-active-color: #fff;
-    --bs-btn-active-bg: #2b4059;
-    --bs-btn-border-color: #4d6076;
-    --bs-btn-hover-border-color: #70859f;
-    min-height: 2.75rem;
+.portal-context-eyebrow {
+    color: #99b7ca;
+    font-size: .625rem;
+    font-weight: 600;
+    letter-spacing: .16em;
+    text-transform: uppercase;
 }
 
-.profile-toggle i {
-    color: #75c9f0;
-    margin-right: .35rem;
+.portal-context-title {
+    color: #f0f5fa;
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -.02em;
+}
+
+.portal-header-actions {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: .625rem;
+}
+
+/* Account and navigation controls use the same shape, tone and focus treatment. */
+.portal-header .profile-toggle,
+.portal-header .sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .875rem;
+    min-height: 3.5rem;
+    padding: .4375rem .875rem .4375rem .4375rem;
+    border: 1px solid #b9d3e51a;
+    border-radius: .875rem;
+    background: #b9d3e508;
+    color: #edf5fa;
+    font-family: inherit;
+    text-align: left;
+    box-shadow: none;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+.portal-header .profile-toggle:hover,
+.portal-header .profile-toggle.show,
+.portal-header .sidebar-toggle:hover,
+.portal-header .sidebar-toggle[aria-expanded="true"] {
+    color: #fff;
+    background: #b9d3e514;
+    border-color: #b9d3e538;
+}
+
+.portal-header .profile-toggle:focus-visible,
+.portal-header .sidebar-toggle:focus-visible {
+    outline: 3px solid #70d2f7;
+    outline-offset: 4px;
+}
+
+.portal-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid #8bd6f333;
+    border-radius: 50%;
+    background: #25465c;
+    color: #d4f0fb;
+    font-size: .8125rem;
+    font-weight: 650;
+    line-height: 1;
+    letter-spacing: .02em;
+}
+
+.portal-account-copy {
+    display: grid;
+    gap: .2rem;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.portal-account-caption {
+    color: #a6bdcf;
+    font-size: .6875rem;
+    font-weight: 400;
+    letter-spacing: .01em;
 }
 
 #welcome {
-    display: inline-block;
+    display: block;
     max-width: 15rem;
     overflow: hidden;
     text-overflow: ellipsis;
-    vertical-align: middle;
+    white-space: nowrap;
+    font-size: .875rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+}
+
+.portal-account-chevron {
+    margin-left: .5rem;
+    color: #a6bdcf;
+    font-size: .625rem;
+    transition: transform .15s ease;
+}
+
+.profile-toggle.show .portal-account-chevron {
+    transform: rotate(180deg);
+}
+
+.portal-header .sidebar-toggle {
+    width: 3.5rem;
+    padding: 0;
+    font-size: 1rem;
+}
+
+.portal-account .dropdown-menu {
+    min-width: 15rem;
+    margin-top: .625rem !important;
 }
 
 .dropdown-menu {
@@ -125,9 +257,9 @@ a:hover {
 
 .portal-main {
     width: 100%;
-    max-width: 120rem;
+    max-width: var(--portal-frame-width);
     margin-inline: auto;
-    padding: 2rem;
+    padding: 2rem var(--portal-frame-gutter);
 }
 
 .portal-shell {
@@ -804,8 +936,12 @@ div.dt-container .dt-info {
 }
 
 @media (max-width: 1199.98px) {
+    :root {
+        --portal-frame-gutter: 1.5rem;
+    }
+
     .portal-main {
-        padding: 1.5rem;
+        padding-block: 1.5rem;
     }
 
     .portal-shell {
@@ -824,8 +960,25 @@ div.dt-container .dt-info {
         position: static;
     }
 
-    .portal-brand-label {
-        display: none;
+    .portal-header-inner {
+        min-height: 6rem;
+        gap: 1.25rem;
+    }
+
+    .portal-identity {
+        gap: 1.25rem;
+    }
+
+    .portal-header .navbar-brand img {
+        width: 13rem;
+    }
+
+    .portal-context {
+        padding-left: 1.25rem;
+    }
+
+    .portal-context-title {
+        font-size: 1rem;
     }
 
     .page-heading {
@@ -837,26 +990,76 @@ div.dt-container .dt-info {
     }
 }
 
-@media (max-width: 575.98px) {
-    .portal-header .navbar {
-        padding: .75rem;
-    }
-
-    .navbar-brand img {
-        max-width: 6rem;
-        height: auto;
-    }
-
-    .profile-toggle {
-        padding-inline: .65rem;
-    }
-
-    .profile-toggle #welcome {
+@media (max-width: 767.98px) {
+    .portal-account-copy,
+    .portal-account-chevron {
         display: none;
     }
 
+    .portal-header .profile-toggle {
+        width: 3.5rem;
+        padding: .4375rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    :root {
+        --portal-frame-gutter: .75rem;
+    }
+
+    .portal-header-inner {
+        min-height: 6rem;
+        gap: 1rem;
+        padding-block: 1.125rem;
+    }
+
+    .portal-identity {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: .5rem;
+    }
+
+    .portal-header .navbar-brand img {
+        width: clamp(9.5rem, 46vw, 13rem);
+    }
+
+    .portal-context {
+        padding: 0;
+        border: 0;
+    }
+
+    .portal-context-eyebrow {
+        display: none;
+    }
+
+    .portal-context-title {
+        color: #b7cddd;
+        font-size: .625rem;
+        font-weight: 500;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+    }
+
+    .portal-header .profile-toggle,
+    .portal-header .sidebar-toggle {
+        width: 2.75rem;
+        min-height: 2.75rem;
+        padding: .25rem;
+        border-radius: .75rem;
+    }
+
+    .portal-avatar {
+        width: 2.125rem;
+        height: 2.125rem;
+        font-size: .75rem;
+    }
+
+    .portal-header-actions {
+        gap: .5rem;
+    }
+
     .portal-main {
-        padding: 1.25rem .75rem;
+        padding-block: 1.25rem;
     }
 
     .dashboard-stats .card-title {

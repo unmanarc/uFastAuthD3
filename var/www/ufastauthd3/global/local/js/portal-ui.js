@@ -13,8 +13,29 @@
         return field.type === 'checkbox' ? String(field.checked) : $(field).val();
     }
 
-    // Account and profile editors share the same API value conversion.
-    window.portalUI = Object.freeze({parseBooleanField, readAccountFieldValue});
+    /** @brief Populate the account control safely, including its compact mobile name. */
+    function setAccountName(value) {
+        const name = typeof value === 'string' && value.trim() ? value.trim() : 'My account';
+        const welcome = document.getElementById('welcome');
+        const avatar = document.getElementById('accountAvatar');
+        const menu = document.getElementById('profileMenu');
+        if (welcome) {
+            welcome.textContent = name;
+        }
+        if (avatar) {
+            const parts = name.split(/\s+/u);
+            const initials = [parts[0], ...(parts.length > 1 ? [parts.at(-1)] : [])]
+                .map(part => Array.from(part)[0]).join('').toLocaleUpperCase();
+            avatar.textContent = initials;
+        }
+        if (menu) {
+            menu.setAttribute('aria-label', `Account menu for ${name}`);
+            menu.title = name;
+        }
+    }
+
+    // Share account presentation and field conversion across both portals.
+    window.portalUI = Object.freeze({parseBooleanField, readAccountFieldValue, setAccountName});
 
     /** @brief Configure shared table controls before page-specific initialization. */
     function configureTables() {
