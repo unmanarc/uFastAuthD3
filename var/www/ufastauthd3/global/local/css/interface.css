@@ -1,0 +1,967 @@
+/* Shared Bootstrap extensions for the administration and account portals. */
+:root {
+    --portal-ink: #182b43;
+    --portal-muted: #596b80;
+    --portal-accent: #096caa;
+    --portal-border: #dde5ee;
+    --portal-surface: #ffffff;
+    --bs-primary: #096caa;
+    --bs-primary-rgb: 9, 108, 170;
+    --bs-link-color: #096caa;
+    --bs-link-hover-color: #064c79;
+    --bs-body-color: #182b43;
+    --bs-body-font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --bs-border-color: #dde5ee;
+}
+
+.portal-page {
+    background: #f3f6fa;
+    color: var(--portal-ink);
+    line-height: 1.55;
+}
+
+a {
+    color: var(--portal-accent);
+    text-underline-offset: .2em;
+}
+
+a:hover {
+    color: #064c79;
+}
+
+:focus-visible {
+    outline: 3px solid #167bb7;
+    outline-offset: 3px;
+}
+
+.skip-link {
+    position: fixed;
+    top: .75rem;
+    left: 1rem;
+    z-index: 1100;
+    padding: .75rem 1rem;
+    border-radius: .5rem;
+    background: #fff;
+    transform: translateY(-180%);
+}
+
+.skip-link:focus {
+    transform: translateY(0);
+}
+
+/* Keep the header in document flow so zoom and expanded names cannot cover content. */
+.portal-header {
+    background: #14273f;
+    border-bottom: 3px solid #299bcf;
+}
+
+.portal-header .navbar {
+    min-height: 4.5rem;
+    padding: .75rem 1.5rem;
+}
+
+.portal-header .navbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin: 0;
+}
+
+.navbar-brand img {
+    max-width: 10rem;
+    object-fit: contain;
+}
+
+.portal-brand-label {
+    border-left: 1px solid #526278;
+    padding-left: 1.25rem;
+    color: #d4e2ef;
+    font-size: .875rem;
+    font-weight: 500;
+}
+
+.profile-toggle,
+.sidebar-toggle {
+    --bs-btn-color: #eef6ff;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #2b4059;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #2b4059;
+    --bs-btn-border-color: #4d6076;
+    --bs-btn-hover-border-color: #70859f;
+    min-height: 2.75rem;
+}
+
+.profile-toggle i {
+    color: #75c9f0;
+    margin-right: .35rem;
+}
+
+#welcome {
+    display: inline-block;
+    max-width: 15rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+
+.dropdown-menu {
+    padding: .5rem;
+    border-color: var(--portal-border);
+    border-radius: .75rem;
+    box-shadow: 0 .5rem 2rem #14273f1a;
+}
+
+.dropdown-item {
+    border-radius: .4rem;
+    padding: .65rem .75rem;
+    font-size: .9375rem;
+}
+
+.dropdown-item i {
+    width: 1.5rem;
+    color: var(--portal-muted);
+}
+
+.portal-main {
+    width: 100%;
+    max-width: 120rem;
+    margin-inline: auto;
+    padding: 2rem;
+}
+
+.portal-shell {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+}
+
+.portal-sidebar {
+    position: sticky;
+    top: 1.5rem;
+    padding: 1.25rem .75rem;
+    background: var(--portal-surface);
+    border: 1px solid var(--portal-border);
+    border-radius: .875rem;
+}
+
+.sidebar-label,
+.page-eyebrow {
+    margin-bottom: .75rem;
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--portal-muted);
+}
+
+.sidebar-label {
+    padding-inline: .75rem;
+}
+
+/* Each section owns its links so the navigation can grow by feature area. */
+.sidebar-group + .sidebar-group {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--portal-border);
+}
+
+.portal-sidebar .nav-link {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    min-height: 2.875rem;
+    padding: .65rem .75rem;
+    border-radius: .5rem;
+    font-size: .875rem;
+    font-weight: 550;
+    color: #485d74;
+    line-height: 1.45;
+}
+
+.portal-sidebar .nav-link i {
+    width: 1.2rem;
+    flex-shrink: 0;
+    text-align: center;
+    font-size: 1rem;
+}
+
+.portal-sidebar .nav-link:hover {
+    background: #f0f5fa;
+    color: #0a6094;
+}
+
+.portal-sidebar .nav-link.active {
+    background: #e7f2fb;
+    box-shadow: inset 3px 0 var(--portal-accent);
+    color: #075e96;
+}
+
+.sidebar-note {
+    display: flex;
+    gap: .5rem;
+    align-items: start;
+    margin: 1.25rem .75rem 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--portal-border);
+    font-size: .8125rem;
+    color: var(--portal-muted);
+}
+
+.sidebar-note i {
+    margin-top: .25rem;
+    color: var(--portal-accent);
+}
+
+.portal-workspace,
+.portal-content {
+    min-width: 0;
+}
+
+.page-heading {
+    margin-bottom: 1.75rem;
+}
+
+.page-eyebrow {
+    margin-bottom: .4rem;
+}
+
+#apptitle {
+    margin-bottom: .5rem;
+    font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+    font-weight: 700;
+    letter-spacing: -.035em;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.page-description {
+    max-width: 50rem;
+    margin: 0;
+    color: var(--portal-muted);
+}
+
+.page-description:empty {
+    display: none;
+}
+
+/* Directories use one quiet surface; DataTables retains its own control layout. */
+.directory-panel,
+.card {
+    background: var(--portal-surface);
+    border: 1px solid var(--portal-border);
+    border-radius: .875rem;
+    box-shadow: 0 2px 5px #182b4304;
+}
+
+.directory-panel {
+    padding: 1.5rem;
+}
+
+.directory-panel > .d-flex:first-child {
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--portal-border);
+}
+
+.card-header {
+    padding: 1.1rem 1.25rem;
+    border-bottom: 1px solid var(--portal-border);
+    background: transparent;
+}
+
+.card-header:first-child {
+    border-radius: .875rem .875rem 0 0;
+}
+
+.card-header h2,
+.card-header h5,
+.card-title {
+    font-size: 1.0625rem;
+    font-weight: 650;
+    line-height: 1.5;
+}
+
+.card-header h2 i,
+.card-header h5 i {
+    margin-right: .4rem;
+    color: var(--portal-accent);
+}
+
+.card-body {
+    min-width: 0;
+    padding: 1.25rem;
+}
+
+.card-footer {
+    padding: 1rem 1.25rem;
+    border-top-color: var(--portal-border);
+}
+
+.btn {
+    --bs-btn-border-radius: .5rem;
+    --bs-btn-font-weight: 600;
+    --bs-btn-padding-y: .6rem;
+    --bs-btn-padding-x: 1rem;
+    --bs-btn-font-size: .9375rem;
+    line-height: 1.5;
+}
+
+.btn-primary {
+    --bs-btn-bg: #096caa;
+    --bs-btn-border-color: #096caa;
+    --bs-btn-hover-bg: #075785;
+    --bs-btn-hover-border-color: #075785;
+    --bs-btn-active-bg: #064a72;
+    --bs-btn-active-border-color: #064a72;
+    --bs-btn-disabled-bg: #096caa;
+    --bs-btn-disabled-border-color: #096caa;
+}
+
+.btn-secondary {
+    --bs-btn-color: #344b63;
+    --bs-btn-bg: #edf2f7;
+    --bs-btn-border-color: #ced9e5;
+    --bs-btn-hover-color: #182b43;
+    --bs-btn-hover-bg: #e0e8f1;
+    --bs-btn-hover-border-color: #aebed0;
+    --bs-btn-active-color: #182b43;
+    --bs-btn-active-bg: #d4e0ec;
+    --bs-btn-active-border-color: #aebed0;
+}
+
+.btn-outline-primary {
+    --bs-btn-color: #096caa;
+    --bs-btn-border-color: #096caa;
+    --bs-btn-hover-bg: #096caa;
+    --bs-btn-hover-border-color: #096caa;
+    --bs-btn-active-bg: #096caa;
+    --bs-btn-active-border-color: #096caa;
+}
+
+.btn-sm {
+    --bs-btn-padding-y: .35rem;
+    --bs-btn-padding-x: .65rem;
+    --bs-btn-font-size: .875rem;
+    min-height: 2.25rem;
+}
+
+.btn-icon {
+    min-width: 2.25rem;
+}
+
+.text-primary {
+    color: #096caa !important;
+}
+
+/* Status colors keep their semantic meaning independently of the brand accent. */
+.text-success {
+    color: #14643b !important;
+}
+
+.badge {
+    padding: .4em .65em;
+    font-size: .8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: normal;
+    vertical-align: middle;
+}
+
+.badge.bg-success,
+.badge.bg-success:hover {
+    color: #14643b;
+    background: #e2f3e9 !important;
+}
+
+.badge.bg-primary,
+.badge.bg-info {
+    color: #075e96;
+    background: #e5f2fc !important;
+}
+
+.badge.bg-secondary,
+.badge.bg-dark {
+    color: #42566d;
+    background: #edf1f6 !important;
+}
+
+.badge.bg-warning {
+    color: #785000;
+    background: #fff1cc !important;
+}
+
+.badge.bg-danger {
+    color: #ae2a3b;
+    background: #fde9ed !important;
+}
+
+.form-label,
+label {
+    font-size: .9375rem;
+    font-weight: 550;
+}
+
+.form-control,
+.form-select {
+    min-height: 2.75rem;
+    border-color: #b8c7d8;
+    border-radius: .5rem;
+}
+
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    border-color: #167bb7;
+    box-shadow: 0 0 0 .2rem #167bb726;
+}
+
+.portal-content input[type="radio"]:not(.form-check-input) {
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-inline: .25rem;
+    accent-color: var(--portal-accent);
+    vertical-align: middle;
+}
+
+/* All boolean fields share Bootstrap's switch, including generated table fields. */
+.form-switch:not(.portal-switch) {
+    padding-left: 3.125rem;
+}
+
+.form-switch .form-check-input {
+    width: 2.5rem;
+    height: 1.375rem;
+    cursor: pointer;
+}
+
+.form-switch:not(.portal-switch) .form-check-input {
+    margin-left: -3.125rem;
+}
+
+.form-switch .form-check-input:checked {
+    background-color: var(--portal-accent);
+    border-color: var(--portal-accent);
+}
+
+.form-switch .form-check-input:disabled {
+    cursor: default;
+}
+
+.portal-switch {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.75rem;
+    margin-bottom: 0;
+    margin-inline: .25rem;
+    padding-left: 0;
+    vertical-align: middle;
+}
+
+.portal-switch .form-check-input {
+    float: none;
+    margin: 0;
+}
+
+.form-text,
+.text-muted {
+    color: var(--portal-muted) !important;
+}
+
+.form-text,
+small {
+    font-size: .875rem;
+}
+
+/* Only data tables scroll. Legacy two-column form tables reflow on small screens. */
+.table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    border: 1px solid var(--portal-border);
+    border-radius: .625rem;
+}
+
+.table-scroll:focus-visible {
+    outline-offset: -3px;
+}
+
+.table {
+    --bs-table-color: var(--portal-ink);
+    --bs-table-striped-bg: #f8fafc;
+    --bs-table-hover-bg: #edf5fc;
+    --bs-table-border-color: #e6edf4;
+    margin: 0;
+    font-size: .875rem;
+    vertical-align: middle;
+}
+
+.table > :not(caption) > * > * {
+    padding: .875rem 1rem;
+}
+
+.table thead th {
+    background: #f5f8fb;
+    color: #4c6077;
+    font-size: .8125rem;
+    font-weight: 650;
+    border-bottom: 1px solid var(--portal-border);
+    white-space: nowrap;
+}
+
+.table tbody tr:last-child > * {
+    border-bottom: 0;
+}
+
+.table td {
+    min-width: 5rem;
+    overflow-wrap: break-word;
+}
+
+.table .badge {
+    white-space: nowrap;
+}
+
+#accountsTable {
+    min-width: 58rem;
+}
+
+#accountsTable td:first-child {
+    min-width: 9rem;
+}
+
+#accountsTable td:nth-child(2),
+#accountsTable td:nth-child(3),
+#accountsTable td:nth-child(4),
+#accountsTable td:nth-child(5) {
+    white-space: nowrap;
+}
+
+table.table.dataTable.table-striped > tbody > tr:nth-of-type(odd) > * {
+    box-shadow: inset 0 0 0 9999px #f8fafc;
+}
+
+table.table.dataTable.table-hover > tbody > tr:hover > * {
+    box-shadow: inset 0 0 0 9999px #edf5fc;
+}
+
+.table-time {
+    margin-top: .15rem;
+    font-size: .8125rem;
+}
+
+/* Row actions stay reachable while the data columns scroll on smaller screens. */
+.directory-panel .table th:last-child,
+.directory-panel .table td:last-child:not([colspan]) {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: #fff;
+    border-left: 1px solid var(--portal-border);
+}
+
+.directory-panel .table th:last-child {
+    background-color: #f5f8fb;
+}
+
+.table td.dt-empty {
+    padding: 3rem 1rem;
+    color: var(--portal-muted);
+}
+
+.table .text-primary {
+    font-weight: 600;
+}
+
+.table .application-icon {
+    margin-right: .35rem;
+}
+
+div.dt-container > .row {
+    align-items: center;
+    row-gap: .75rem;
+}
+
+div.dt-container .dt-search input {
+    width: 16rem;
+    max-width: 100%;
+    margin-left: .6rem;
+    background: #fff;
+}
+
+div.dt-container .dt-length select {
+    min-width: 4.5rem;
+    margin-right: .5rem;
+}
+
+div.dt-container .dt-info {
+    color: var(--portal-muted);
+    font-size: .875rem;
+    white-space: normal;
+}
+
+.pagination {
+    --bs-pagination-color: #435b74;
+    --bs-pagination-border-color: var(--portal-border);
+    --bs-pagination-active-bg: #096caa;
+    --bs-pagination-active-border-color: #096caa;
+    --bs-pagination-border-radius: .5rem;
+    --bs-pagination-padding-x: .8rem;
+    --bs-pagination-padding-y: .5rem;
+    flex-wrap: wrap;
+    gap: .2rem;
+}
+
+/* Bootstrap continues to own focus trapping, Escape, backdrops and tab behavior. */
+.modal {
+    --bs-modal-border-radius: 1rem;
+    --bs-modal-border-color: var(--portal-border);
+    --bs-modal-padding: 1.5rem;
+    --bs-modal-header-padding: 1.25rem 1.5rem;
+}
+
+.modal-content {
+    box-shadow: 0 1.5rem 5rem #14273f33;
+}
+
+.modal-header {
+    background: #f7f9fc;
+}
+
+.modal-title {
+    font-weight: 650;
+    font-size: 1.125rem;
+    overflow-wrap: anywhere;
+}
+
+.modal-footer {
+    background: #f7f9fc;
+    padding: 1rem 1.5rem;
+    gap: .4rem;
+}
+
+.modal-body {
+    overflow-wrap: anywhere;
+}
+
+/* Wrap complete tab labels onto additional rows instead of hiding tabs off-screen. */
+.nav-tabs {
+    gap: .25rem;
+    flex-wrap: wrap;
+    overflow: visible;
+    padding-bottom: 1px;
+    margin-bottom: 1.25rem;
+}
+
+.nav-tabs .nav-item {
+    max-width: 100%;
+}
+
+.nav-tabs .nav-link {
+    padding: .75rem 1rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+    font-size: .875rem;
+    font-weight: 600;
+    color: var(--portal-muted);
+}
+
+.nav-tabs .nav-link.active {
+    color: var(--portal-accent);
+    border-bottom: 3px solid var(--portal-accent);
+    background: #fff;
+}
+
+.alert {
+    border-radius: .625rem;
+    font-size: .9375rem;
+}
+
+.toast-container {
+    z-index: 1090;
+    max-width: 100%;
+}
+
+.toast {
+    --bs-toast-border-radius: .75rem;
+    --bs-toast-bg: #fff;
+    --bs-toast-header-bg: #fff;
+    --bs-toast-max-width: 24rem;
+    --bs-toast-font-size: .9375rem;
+    border-left: 4px solid #147443;
+    box-shadow: 0 .5rem 2rem #14273f26;
+}
+
+.toast.toast-error {
+    border-left-color: #b32c42;
+}
+
+.toast-header {
+    padding: .85rem 1rem;
+    color: var(--portal-ink);
+}
+
+.toast-body {
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.portal-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.1rem 2rem;
+    color: var(--portal-muted);
+    border-top: 1px solid var(--portal-border);
+    font-size: .8125rem;
+}
+
+.portal-footer a {
+    color: var(--portal-muted);
+}
+
+/* The account overview emphasizes values rather than four competing solid colors. */
+.dashboard-stats .card {
+    height: 100%;
+    margin: 0;
+}
+
+.dashboard-stats .card-title {
+    color: var(--portal-muted);
+    font-size: .875rem;
+}
+
+.dashboard-stats .card-title i {
+    color: var(--portal-accent);
+    margin-right: .35rem;
+}
+
+.dashboard-stats .card-text {
+    margin-top: 1rem;
+    margin-bottom: 0;
+    font-size: 1.875rem;
+    font-weight: 650;
+    letter-spacing: -.03em;
+}
+
+#dashboardLastLogin {
+    font-size: 1.0625rem;
+    letter-spacing: normal;
+}
+
+.activity-switcher {
+    margin-bottom: 1.25rem;
+}
+
+.settings-grid .card {
+    height: 100%;
+    transition: border-color .15s, box-shadow .15s;
+}
+
+.settings-grid .card:hover {
+    border-color: #87b5d1;
+    box-shadow: 0 5px 18px #14273f0d;
+}
+
+.settings-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    margin-bottom: 1.25rem;
+    border-radius: .75rem;
+    background: #e7f2fb;
+    color: var(--portal-accent);
+    font-size: 1.25rem;
+}
+
+.empty-state {
+    padding: 3rem 1.5rem;
+    border: 1px dashed #bacbdc;
+    border-radius: .875rem;
+    background: #fff;
+    color: var(--portal-muted);
+}
+
+.empty-state > i {
+    font-size: 2rem;
+    color: #6c8aa6;
+}
+
+.collection-toolbar {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.collection-toolbar > div {
+    width: 100%;
+    max-width: 24rem;
+}
+
+@media (max-width: 1199.98px) {
+    .portal-main {
+        padding: 1.5rem;
+    }
+
+    .portal-shell {
+        grid-template-columns: 13.5rem minmax(0, 1fr);
+        gap: 1.5rem;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .portal-shell {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1rem;
+    }
+
+    .portal-sidebar {
+        position: static;
+    }
+
+    .portal-brand-label {
+        display: none;
+    }
+
+    .page-heading {
+        margin-bottom: 1.25rem;
+    }
+
+    .dashboard-stats .card-body {
+        padding: 1rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .portal-header .navbar {
+        padding: .75rem;
+    }
+
+    .navbar-brand img {
+        max-width: 6rem;
+        height: auto;
+    }
+
+    .profile-toggle {
+        padding-inline: .65rem;
+    }
+
+    .profile-toggle #welcome {
+        display: none;
+    }
+
+    .portal-main {
+        padding: 1.25rem .75rem;
+    }
+
+    .dashboard-stats .card-title {
+        font-size: .875rem;
+    }
+
+    .dashboard-stats .card-text {
+        font-size: 1.5rem;
+    }
+
+    #dashboardLastLogin {
+        font-size: .9375rem;
+    }
+
+    .directory-panel,
+    .card-body {
+        padding: 1rem;
+    }
+
+    .card-header {
+        flex-wrap: wrap;
+        gap: .75rem;
+        padding: 1rem;
+    }
+
+    .directory-panel > .d-flex:first-child .btn {
+        width: 100%;
+    }
+
+    div.dt-container .dt-search {
+        display: flex;
+        align-items: center;
+        text-align: left;
+    }
+
+    div.dt-container .dt-search input {
+        flex: 1;
+        min-width: 0;
+        width: auto;
+    }
+
+    .modal {
+        --bs-modal-margin: .5rem;
+        --bs-modal-padding: 1rem;
+        --bs-modal-header-padding: 1rem;
+    }
+
+    .modal-body table:not(.table):not([role="grid"]) {
+        border-spacing: 0 .5rem !important;
+    }
+
+    .modal-body table:not(.table) > tbody > tr > td,
+    #detailsTable > tbody > tr > td {
+        display: block;
+        width: 100% !important;
+        text-align: left;
+    }
+
+    .modal-body table:not(.table) > tbody > tr > td:first-child,
+    #detailsTable > tbody > tr > td:first-child {
+        padding-top: .5rem;
+        padding-bottom: .35rem;
+    }
+
+    .modal-footer > .btn {
+        flex-grow: 1;
+    }
+
+    .portal-footer {
+        padding: 1rem;
+        flex-wrap: wrap;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+    }
+}
+
+@media print {
+    .portal-header,
+    .portal-sidebar,
+    .portal-footer,
+    .btn,
+    .toast-container,
+    .dt-search,
+    .dt-length,
+    .dt-paging {
+        display: none !important;
+    }
+
+    .portal-shell {
+        display: block;
+    }
+
+    .portal-main {
+        padding: 0;
+    }
+
+    .table-scroll {
+        overflow: visible;
+    }
+}
