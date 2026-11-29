@@ -1,6 +1,7 @@
 #include "IdentityManager/identitymanager_db.h"
 #include "Web/LoginPortal/loginportal_endpoints.h"
 #include "Web/SessionAuthHandler/websessionauthhandler_endpoints.h"
+#include "Web/UserPortal/userportal_endpoints.h"
 #include "Web/AppSync/appsync_endpoints.h"
 #include "Web/AdminPortal/adminportal_endpoints_applications.h"
 #include "globals.h"
@@ -230,6 +231,128 @@ static void testSessions(Fixture &f)
     require(refresh(f, signedToken).hasError(), "Logged-out refresh token still usable");
 }
 
+/** @brief Keep dashboard counts, history states and paginated filters consistent and account-scoped. */
+static void testSessionHistory(Fixture &f)
+{
+    f.exec("DELETE FROM logs.applicationAccess_accountSessions");
+    const auto now = time(nullptr);
+    const std::map<std::string, std::string> expected{
+        {"active", "active"}, {"idle", "idle"}, {"expired", "expired"},
+        {"logout", "closed"}, {"revoked", "closed"}, {"collected", "expired"},
+        {"missing-refresh", "expired"}, {"access-boundary", "idle"}, {"refresh-boundary", "expired"}};
+    for (const auto &entry : expected)
+    {
+        f.identity->authController->insertApplicationAccountAccessAuthLog(
+            "user-uuid", entry.first == "idle" ? "B" : "A", 1, f.client,
+            entry.first, "access", now + 3600, now + 7200);
+    }
+    f.identity->authController->insertApplicationAccountAccessAuthLog(
+        "other-user", "A", 1, f.client, "other-user-session", "access", now + 3600, now + 7200);
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET accessTokenExpiration='2000-01-01 00:00:00' WHERE refresherTokenId='idle'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET refreshTokenExpiration='2000-01-01 00:00:00' WHERE refresherTokenId='expired'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=3 WHERE refresherTokenId='logout'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=4 WHERE refresherTokenId='revoked'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=2 WHERE refresherTokenId='collected'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET refreshTokenExpiration=NULL WHERE refresherTokenId='missing-refresh'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET accessTokenExpiration=CURRENT_TIMESTAMP WHERE refresherTokenId='access-boundary'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET refreshTokenExpiration=CURRENT_TIMESTAMP WHERE refresherTokenId='refresh-boundary'");
+
+    require(f.identity->authController->getAccountActiveSessionsCount("user-uuid") == 1, "Dashboard counted idle or closed sessions");
+    const auto history = f.identity->authController->searchAccountSessions("user-uuid", boost::json::object{});
+    require(DataFormat::JSON::ASUINT64(history, "recordsTotal", 0) == expected.size(), "Total count leaked another account's history");
+    require(history.as_object().at("data").as_array().size() == expected.size(), "History lost sessions");
+    for (const auto &row : history.as_object().at("data").as_array())
+    {
+        const std::string id(DataFormat::JSON::ASSTRING(row, "refresherTokenId", ""));
+        require(DataFormat::JSON::ASSTRING(row, "sessionStatus", "") == expected.at(id), "Incorrect session status: " + id);
+        require(DataFormat::JSON::ASBOOL(row, "isActive", false) == (expected.at(id) == "active"), "Legacy active flag disagrees with status");
+        if (id == "active" || id == "idle")
+        {
+            require(row.as_object().at("logoutDateTime").is_null(), "Open session has a synthetic logout date");
+        }
+    }
+
+    const std::map<std::string, uint64_t> counts{{"all", 9}, {"open", 3}, {"active", 1}, {"idle", 2}, {"closed", 6}, {"expired", 4}};
+    for (const auto &entry : counts)
+    {
+        const auto filtered = f.identity->authController->searchAccountSessions("user-uuid", boost::json::object{
+            {"sessionStatus", entry.first}, {"draw", 7}, {"length", 1}, {"start", entry.second > 1 ? 1 : 0}});
+        require(DataFormat::JSON::ASUINT64(filtered, "recordsFiltered", 0) == entry.second, "Incorrect filtered count: " + entry.first);
+        require(DataFormat::JSON::ASUINT64(filtered, "recordsTotal", 0) == expected.size(), "Status filter changed account total");
+        require(DataFormat::JSON::ASUINT(filtered, "draw", 0) == 7, "History lost DataTables draw");
+        require(filtered.as_object().at("data").as_array().size() == 1, "Status filter broke pagination");
+        const auto status = DataFormat::JSON::ASSTRING(filtered.as_object().at("data").as_array().front(), "sessionStatus", "");
+        require(entry.first == "all" || status == entry.first
+                    || (entry.first == "open" && (status == "active" || status == "idle"))
+                    || (entry.first == "closed" && status == "expired"), "Filter returned an unrelated state");
+    }
+    boost::json::value input = boost::json::object{
+        {"sessionStatus", "idle"}, {"search", boost::json::object{{"value", "B"}}}};
+    const auto searched = f.identity->authController->searchAccountSessions("user-uuid", input);
+    require(DataFormat::JSON::ASUINT64(searched, "recordsFiltered", 0) == 1, "Text and status filters were not combined");
+
+    // Verify the portal API uses the same count and rejects malformed status filters.
+    RequestContext request;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    request.jwtToken = &actor;
+    request.inputJSON = &input;
+    auto dashboard = UserPortal_Endpoints::getDashboardData(nullptr, request, f.client);
+    require(DataFormat::JSON::ASUINT(*dashboard.responseJSON(), "activeSessionsCount", 0) == 1, "Portal dashboard count disagrees with history");
+    require(!UserPortal_Endpoints::searchAccountSessions(nullptr, request, f.client).hasError(), "Portal rejected a valid filter");
+    for (const boost::json::value invalid : {boost::json::value("unknown"), boost::json::value(42), boost::json::value(nullptr)})
+    {
+        input.as_object()["sessionStatus"] = invalid;
+        require(UserPortal_Endpoints::searchAccountSessions(nullptr, request, f.client).hasError(), "Portal accepted a malformed status filter");
+    }
+    f.identity->authController->markExpiredAuthLogSessions();
+    const auto expired = f.identity->authController->searchAccountSessions("user-uuid", boost::json::object{{"sessionStatus", "expired"}});
+    require(DataFormat::JSON::ASUINT64(expired, "recordsFiltered", 0) == 4, "Cleanup changed the visible expiration state");
+}
+
+/** @brief Keep last-login client metadata tied to the same account, application and login event. */
+static void testLastLoginDetails(Fixture &f)
+{
+    const auto now = time(nullptr);
+    ClientDetails client = f.client;
+    client.ipAddress = "192.0.2.10";
+    client.userAgent = "Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36";
+    f.identity->authController->insertApplicationAccountAccessAuthLog("user-uuid", "B", 1, client, "metadata-first", "access", now + 300, now + 600);
+    client.ipAddress = "2001:db8::10";
+    client.userAgent = "Mozilla/5.0 Firefox/132.0";
+    f.identity->authController->insertApplicationAccountAccessAuthLog("user-uuid", "B", 1, client, "metadata-last", "access", now + 300, now + 600);
+    client.ipAddress = "192.0.2.99";
+    client.userAgent = "Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0";
+    f.identity->authController->insertApplicationAccountAccessAuthLog("user-uuid", "A", 1, client, "metadata-other-app", "access", now + 300, now + 600);
+    f.identity->authController->insertApplicationAccountAccessAuthLog("other-user", "B", 1, client, "metadata-other-user", "access", now + 300, now + 600);
+    // Force equal timestamps to exercise account/application isolation and deterministic tie handling.
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET loginDateTime='2026-01-02 03:04:05' WHERE refresherTokenId LIKE 'metadata-%'");
+    f.exec("UPDATE logs.applicationAccess_accountLastLogin SET lastLogin='2026-01-01 03:04:05' WHERE f_accountUUID='user-uuid'");
+    f.exec("UPDATE logs.applicationAccess_accountLastLogin SET lastLogin='2026-01-02 03:04:05' WHERE f_accountUUID='user-uuid' AND f_appName='B'");
+    const auto last = f.identity->authController->getAccountLastAccess("user-uuid");
+    require(last.lastAccess && last.lastAccess->ipAddress == "2001:db8::10" && last.lastAccess->userAgent == "Mozilla/5.0 Firefox/132.0", "Last login used another event's client details");
+
+    RequestContext request;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    request.jwtToken = &actor;
+    auto response = UserPortal_Endpoints::getLastLogin(nullptr, request, f.client);
+    require(DataFormat::JSON::ASSTRING(*response.responseJSON(), "loginIP", "") == "2001:db8::10", "Last login API lost source IP");
+    require(DataFormat::JSON::ASSTRING(*response.responseJSON(), "loginUserAgent", "") == "Mozilla/5.0 Firefox/132.0", "Last login API lost User-Agent");
+    auto dashboard = UserPortal_Endpoints::getDashboardData(nullptr, request, f.client);
+    require(dashboard.responseJSON()->as_object().at("lastLogin") == *response.responseJSON(), "Dashboard and last login API disagree");
+
+    f.exec("DELETE FROM logs.applicationAccess_accountSessions WHERE refresherTokenId IN ('metadata-first','metadata-last')");
+    const auto retained = f.identity->authController->getAccountLastAccess("user-uuid");
+    require(retained.lastAccess && retained.lastAccess->time == last.lastAccess->time && retained.lastAccess->ipAddress.empty()
+                && retained.lastAccess->userAgent.empty(), "Missing history fabricated client details or lost the login timestamp");
+    actor.setSubject("never-logged-in");
+    response = UserPortal_Endpoints::getLastLogin(nullptr, request, f.client);
+    require(response.responseJSON()->as_object().at("timestamp").is_null()
+                && response.responseJSON()->as_object().at("loginIP").is_null()
+                && response.responseJSON()->as_object().at("loginUserAgent").is_null(), "Unknown account received login metadata");
+}
+
 /** @brief Verify embedded tokens use the resolved UUID and reject restricted factors. */
 static void testEmbeddedLogin(Fixture &f)
 {
@@ -451,6 +574,8 @@ int main()
         testAccountsAndAuthentication(*fixture);
         testEmbeddedLogin(*fixture);
         testSessions(*fixture);
+        testSessionHistory(*fixture);
+        testLastLoginDetails(*fixture);
         testApplicationBranding(*fixture);
         testAccountFieldDirectory(*fixture);
         std::cout << "Security regression tests passed\n";

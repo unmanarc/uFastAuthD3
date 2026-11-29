@@ -102,6 +102,26 @@ def api_response(endpoint, arguments):
                     if configured else None}}
     if endpoint == 'getAccountFlags':
         return {"enabled": True, "confirmed": False, "admin": True, "blocked": False}
+    if endpoint == 'searchAccountSessions':
+        rows = [{"f_appName": app, "loginDateTime": "2026-11-28 12:00:00", "loginIP": "192.0.2.1",
+                 "loginUserAgent": {'Workspace': 'Mozilla/5.0 Firefox/132.0',
+                                    'Analytics': 'Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
+                                    'Support': 'Mozilla/5.0 Version/18.1 Safari/605.1.15'}[app],
+                 "logoutDateTime": 1795867500 if status in ('closed', 'expired') else None,
+                 "logoutReason": reason, "sessionStatus": status, "isActive": status == 'active',
+                 "accessTokenExpiration": 1795867600, "refreshTokenExpiration": 1795870000}
+                for app, status, reason in [('Workspace', 'active', 0), ('Analytics', 'active', 0),
+                                           ('Support', 'idle', 0), ('Workspace', 'closed', 3),
+                                           ('Support', 'closed', 4), ('Analytics', 'expired', 2)]]
+        status = arguments.get('sessionStatus', 'all')
+        states = {'open': ('active', 'idle'), 'closed': ('closed', 'expired')}.get(status, (status,))
+        query = arguments.get('search', {}).get('value', '').lower()
+        matches = [row for row in rows if (status == 'all' or row['sessionStatus'] in states)
+                   and query in (row['f_appName'] + row['loginIP']).lower()]
+        start = arguments.get('start', 0)
+        length = arguments.get('length', 10)
+        return {"draw": arguments.get('draw', 1), "recordsTotal": len(rows),
+                "recordsFiltered": len(matches), "data": matches[start:start + length]}
     if endpoint.startswith('search'):
         fields = [{"fieldName": name, "fieldDescription": field['description'], **field}
                   for name, field in field_definitions.items()]
@@ -124,7 +144,8 @@ def api_response(endpoint, arguments):
                  "canSkipWhenExpired": False, "strengthJSONValidator": None},
                 {"id": 3, "description": "Password without policy", "passwordFunction": 2}]
     if endpoint == 'getDashboardData':
-        return {"lastLogin": {"timestamp": 1795946700}, "activeSessionsCount": 2,
+        return {"lastLogin": {"timestamp": 1795946700, "loginIP": "2001:db8::10",
+                              "loginUserAgent": "Mozilla/5.0 Firefox/132.0"}, "activeSessionsCount": 2,
                 "activePasswordSlots": {"used": 2, "total": 3}, "applicationsCount": 3}
     if endpoint == 'getAccountDetailFieldsValues':
         return [{"name": name, "description": description, "type": field_type, "value": value}
@@ -331,6 +352,61 @@ def check_account_state(page, state):
     page.wait_for_function('!document.querySelector("#modalEditAccount").classList.contains("show")')
 
 
+def check_session_history(page, state):
+    """Check server status rendering, filter requests, pagination resets and refresh persistence."""
+    table = page.locator('#accountSessions tbody')
+    selector = page.get_by_label('Session status', exact=True)
+    assert selector.input_value() == 'open'
+    assert page.locator('#dashboardActiveSessions').inner_text() == '2'
+    assert page.locator('#dashboardLastLoginIP').inner_text() == 'IP: 2001:db8::10'
+    assert page.locator('#dashboardLastLoginBrowser').inner_text() == 'Browser: Firefox 132.0'
+    assert table.locator('tr').count() == 3
+    assert table.locator('tr').first.locator('td').nth(4).inner_text() == '-'
+    assert [row.locator('td').nth(3).inner_text() for row in table.locator('tr').all()] == [
+        'Firefox 132.0', 'Edge 130.0.0.0', 'Safari 18.1']
+    # Specific browser tokens must take precedence over compatibility tokens, including on iOS.
+    for agent, expected in [('Mozilla/5.0 Chrome/130.0 Safari/537.36 OPR/115.0', 'Opera 115.0'),
+                            ('Mozilla/5.0 CriOS/130.0 Mobile Safari/604.1', 'Chrome 130.0'),
+                            ('Mozilla/5.0 FxiOS/132.0 Mobile Safari/605.1.15', 'Firefox 132.0'),
+                            ('Mozilla/5.0 EdgiOS/130.0 Mobile Safari/605.1.15', 'Edge 130.0'),
+                            ('Mozilla/5.0 SamsungBrowser/27.0 Chrome/125.0', 'Samsung Internet 27.0'),
+                            ('<img src=x onerror=alert(1)>', 'Unknown browser'), ('', 'Unknown browser')]:
+        assert page.evaluate('agent => getBrowserName(agent)', agent) == expected
+    hostile = '<img src=x onerror=alert(1)> Firefox/132.0'
+    assert page.evaluate('''agent => {
+        const container = document.createElement('div');
+        container.innerHTML = renderBrowser(agent, 'display');
+        return !container.querySelector('img') && container.textContent === 'Firefox 132.0'
+            && container.firstChild.title === agent;
+    }''', hostile), 'Recorded User-Agent was interpreted as HTML'
+    assert table.locator('tr').first.locator('td').nth(3).locator('span').get_attribute('title') == 'Mozilla/5.0 Firefox/132.0'
+    for status, labels in [('active', ['Active', 'Active']), ('idle', ['Idle']),
+                           ('closed', ['Closed: User logout', 'Closed: Revoked', 'Expired']),
+                           ('expired', ['Expired']), ('all', ['Active', 'Active', 'Idle',
+                                                            'Closed: User logout', 'Closed: Revoked', 'Expired'])]:
+        with page.expect_response('**/api/v1/searchAccountSessions*'):
+            selector.select_option(status)
+        page.wait_for_function('''expected => Array.from(document.querySelectorAll(
+            '#accountSessions tbody tr td:last-child')).map(cell => cell.textContent.trim()).join('|') === expected''',
+                               arg='|'.join(labels))
+        assert state['searches'][-1]['sessionStatus'] == status
+    # Move to a later page, then verify that a narrower filter starts at the first page.
+    page.evaluate("accountSessions.page.len(1).page(1).draw('page')")
+    page.wait_for_function('accountSessions.page.info().page === 1 && accountSessions.rows().data().length === 1')
+    with page.expect_response('**/api/v1/searchAccountSessions*'):
+        selector.select_option('idle')
+    page.wait_for_function('accountSessions.page.info().page === 0 && accountSessions.rows().data()[0].sessionStatus === "idle"')
+    with page.expect_response('**/api/v1/searchAccountSessions*'):
+        page.locator('#sessionActivitySection').get_by_role('button', name='Refresh', exact=True).click()
+    assert selector.input_value() == 'idle'
+    assert next(search for search in reversed(state['searches']) if 'sessionStatus' in search)['sessionStatus'] == 'idle'
+    with page.expect_response('**/api/v1/searchAccountSessions*'):
+        selector.select_option('open')
+    with page.expect_response('**/api/v1/searchAccountSessions*'):
+        page.evaluate('accountSessions.page.len(10).draw()')
+    page.wait_for_function('accountSessions.rows().data().length === 3')
+
+
 def check_portal(browser, portal_name, screenshots):
     """Exercise both viewport layouts, navigation, table search, modals, and feedback."""
     context = browser.new_context(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
@@ -358,6 +434,8 @@ def check_portal(browser, portal_name, screenshots):
             field.classList.contains('form-check-input') && field.getAttribute('role') === 'switch' &&
             field.closest('.form-switch'))'''), f'{name}: inconsistent boolean controls'
         assert_fits(page, name)
+        if portal_name == 'user' and name == 'dashboard':
+            check_session_history(page, state)
         if portal_name == 'user' and name == 'profile':
             preference = page.get_by_role('switch', name='Email notifications', exact=True)
             assert preference.is_checked(), 'Dynamic switch lost its initial value'
