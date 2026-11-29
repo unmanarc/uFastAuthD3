@@ -414,6 +414,32 @@ static void testAccountFieldDirectory(Fixture &f)
     require(plain != rows.end() && plain->as_object().at("extendedAttributes").is_null(), "Directory reused another field's attributes");
 }
 
+/** @brief Preserve the browser's JSON login query and remaining session lifetime. */
+static void testPortalInitialization(Fixture &f)
+{
+    auto login = f.call(Method::GET, "getApplicationLoginPublicData", boost::json::object{{"app", "A"}});
+    require(!login.hasError(), "Domain login settings failed");
+    const auto &settings = login.responseJSON()->as_object();
+    require(settings.at("mode").as_string() == "DOMAIN" && settings.at("app").as_object().at("name").as_string() == "A",
+            "Domain login ignored the JSON application ID");
+
+    HTTPv1_Base::Request http;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    actor.setExpirationTime(time(nullptr) + 120);
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    auto account = WebSessionAuthHandler_Endpoints::getUserPublicData(nullptr, request, f.client);
+    const auto age = DataFormat::JSON::ASINT64(*account.responseJSON(), "maxAge", -1);
+    require(age > 115 && age <= 120, "Session initialization lost the remaining token lifetime");
+    require(account.responseJSON()->as_object().at("logins").as_array().at(0).as_string() == "alice",
+            "Session initialization lost password-policy login identifiers");
+    actor.setExpirationTime(time(nullptr) - 30);
+    account = WebSessionAuthHandler_Endpoints::getUserPublicData(nullptr, request, f.client);
+    require(DataFormat::JSON::ASINT64(*account.responseJSON(), "maxAge", -1) == 0, "Expired lifetime became negative");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -421,6 +447,7 @@ int main()
     {
         // Keep the fixture and its background service dependencies alive until process exit.
         auto *fixture = new Fixture();
+        testPortalInitialization(*fixture);
         testAccountsAndAuthentication(*fixture);
         testEmbeddedLogin(*fixture);
         testSessions(*fixture);

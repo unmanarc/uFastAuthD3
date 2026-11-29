@@ -2,6 +2,22 @@
 
 ## Portal interface
 
+The admin, account and sign-in pages use MantidsLang. Their `resources.conf`
+rules process HTML as `MANTIDSLANG`; JavaScript remains static. Compose each page
+with `{{#render[/includes/fragment.html]!}}` calls at the page level. The current
+renderer does not propagate the document root into rendered fragments, so do not
+nest renders. Modal header and footer fragments surround their tab contents in
+the owning page. Render server text with `print_htmlescaped`, including
+`{{#print_htmlescaped[$software.version]!}}` for the version.
+
+The static `/auth/assets/js/auth.js` fetches account and application details over
+the authentication proxy. Wait for `ufad3SessionReady` before using those details;
+`getUserPublicData.maxAge` supplies the remaining access-token lifetime. The
+retokenization page skips these reads because its access token may have expired.
+Sign-in fetches `getApplicationLoginPublicData` with an encoded JSON `app` query
+and enables the form after the settings arrive. The proxy API key selects embedded
+login applications and takes precedence over the query.
+
 The admin and account portals share `ufastauthd3/global/local/css/interface.css`
 and `ufastauthd3/global/local/js/portal-ui.js`. These extend the existing Bootstrap,
 DataTables, jQuery, and Font Awesome components. The main header and footer includes
@@ -39,6 +55,12 @@ python3 tests/browser_interface.py --screenshots /tmp/ufastauthd3-previews
 python3 tests/browser_regressions.py
 python3 tests/browser_branding.py
 ```
+
+With `UFASTAUTHD3_BUILD_TESTS=ON`, CTest also renders every page using the installed
+MantidsLang library and checks includes and escaping. To use that renderer in the
+browser interface checks, set `UFASTAUTHD3_TEMPLATE_RENDERER` to the built
+`ufastauthd3_template_renderer` executable. Ensure the library prefix is present
+in `LD_LIBRARY_PATH` when it is not installed system-wide.
 
 The interface check covers all portal pages at desktop, 390px, and 320px widths,
 mobile navigation, table search and retries, application filtering, edit dialogs,

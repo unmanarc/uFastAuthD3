@@ -11,21 +11,40 @@ import mimetypes
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import os
 from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parents[1] / "var/www/ufastauthd3"
-INCLUDE = re.compile(r"<!--<%include:([^%]+)%>-->")
+INCLUDE = re.compile(r"\{\{#render\[([^\]]+)\]!\}\}")
 
 
 def expand_template(path, portal):
-    """Expand the server's include directives using the selected portal root."""
-    return INCLUDE.sub(lambda match: expand_template(portal / match[1].lstrip('/'), portal), path.read_text())
+    """Render through MantidsLang when configured, or expand the flat fixture layout."""
+    renderer = os.environ.get('UFASTAUTHD3_TEMPLATE_RENDERER')
+    if renderer:
+        return subprocess.run([renderer, str(portal), str(path)], input=json.dumps({
+            'software': {'version': '3.0'}, 'session': {'isActive': True, 'user': 'account-0'}
+        }), text=True, capture_output=True, check=True).stdout
+    # This fallback supports only the portal's flat includes and version output.
+    source = INCLUDE.sub(lambda match: (portal / match[1].lstrip('/')).read_text(), path.read_text())
+    return source.replace('{{#print_htmlescaped[$software.version]!}}', '3.0')
 
 
 def api_response(endpoint, arguments):
     """Return representative read-only data without depending on a running daemon."""
+    if endpoint == 'getUserPublicData':
+        return {'displayName': 'Alex Morgan', 'logins': ['alex'], 'maxAge': 3600}
+    if endpoint == 'getApplicationPublicData':
+        return {'loginMode': 'EMBEDDED', 'session': {'enableInactivityTimeout': False}}
+    if endpoint == 'getApplicationLoginPublicData':
+        return {'mode': 'DOMAIN', 'app': {'name': arguments.get('app') or 'Workspace',
+                'description': 'Workspace', 'branding': {},
+                'session': {'useSessionCookiesByDefault': True}}}
+    if endpoint == 'refreshAccessToken':
+        return {'maxAge': 3600}
     accounts = [
         {"accountUUID": f"account-{i}", "displayName": name, "creation": 1793404800,
          "expiration": 0, "lastLogin": 1795946700, "lastPasswordChange": 1793404800,
@@ -133,7 +152,7 @@ def api_response(endpoint, arguments):
 def install_routes(context, portal_name):
     """Serve actual local assets and expanded pages through an isolated browser route."""
     portal = WEB / 'portals' / portal_name
-    state = {"errors": [], "searches": [], "fail_next": set(), "writes": []}
+    state = {"errors": [], "searches": [], "fail_next": set(), "writes": [], "reads": [], "responses": {}}
 
     def handle(route):
         """Resolve one synthetic HTTP request without external network access."""
@@ -141,6 +160,8 @@ def install_routes(context, portal_name):
         path = unquote(url.path).lstrip('/')
         if path.startswith(('api/', 'auth/api/')):
             endpoint = path.rsplit('/', 1)[-1]
+            if route.request.method == 'GET':
+                state['reads'].append(endpoint)
             if route.request.method != 'GET':
                 state['writes'].append({"endpoint": endpoint, "data": route.request.post_data_json})
             try:
@@ -155,7 +176,7 @@ def install_routes(context, portal_name):
             elif endpoint == 'authorize':
                 route.fulfill(status=401, json={"message": "Check your password and try again."})
             else:
-                route.fulfill(json=api_response(endpoint, arguments))
+                route.fulfill(json=state['responses'].get(endpoint, api_response(endpoint, arguments)))
             return
         if path.startswith('local/'):
             file = WEB / 'global' / path
@@ -176,15 +197,6 @@ def install_routes(context, portal_name):
             route.fulfill(content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=file.read_bytes())
 
     context.route('**/*', handle)
-    context.add_init_script("""
-        window.softwareVersion = '3.0';
-        window.ufad3_maxAge = 3600;
-        window.ufad3_accountUUID = 'account-0';
-        window.ufad3_accountPublicData = {body: {displayName: 'Alex Morgan'}};
-        window.ufad3_applicationPublicData = {body: {loginMode: 'EMBEDDED', session: {enableInactivityTimeout: false}}};
-        window.ufad3_loginMode = {body: {app: {name: 'Workspace', description: 'Workspace', branding: {},
-            session: {useSessionCookiesByDefault: true}}}};
-    """)
     if portal_name != 'login':
         context.add_cookies([{'name': 'SessionPublicData', 'value': 'fixture', 'url': 'http://portal.test'}])
     return state
@@ -482,8 +494,14 @@ def check_login(browser, screenshots):
     state = install_routes(context, 'login')
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    state['fail_next'].add('getApplicationLoginPublicData')
     page.goto('http://portal.test/?app=Workspace')
+    page.locator('#retryLoginSettings').wait_for()
+    assert page.locator('#usernameForm button[type="submit"]').is_disabled()
+    page.locator('#retryLoginSettings').click()
     page.wait_for_load_state('networkidle')
+    assert page.locator('#appDescription').inner_text() == 'Workspace'
+    assert page.locator('#version').inner_text() == '3.0'
     assert_fits(page, 'Sign in')
     if screenshots:
         page.screenshot(path=str(screenshots / 'login-desktop.png'), full_page=True)
@@ -517,6 +535,47 @@ def check_login(browser, screenshots):
     print('PASS: sign-in, credential failure feedback, and scrollable mobile MFA')
 
 
+def check_session_initialization(browser):
+    """Check asynchronous session data, immediate renewal, logout and token-free renewal pages."""
+    context = browser.new_context()
+    state = install_routes(context, 'user')
+    state['responses']['getUserPublicData'] = {'displayName': '<b>Alex</b>', 'logins': ['alex'], 'maxAge': 5}
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    page.route('**/login/', lambda route: route.fulfill(content_type='text/html', body='Signed out'))
+    # Hold the account response to exercise the credential page's readiness gate.
+    pending = []
+    page.route('**/auth/api/v1/getUserPublicData', lambda route: pending.append(route))
+    page.goto('http://portal.test/credentials', wait_until='domcontentloaded')
+    page.wait_for_function('typeof ufad3SessionReady !== "undefined"')
+    assert not page.locator('#cred-card-0').count()
+    assert not state['writes']
+    pending[0].fulfill(json=state['responses']['getUserPublicData'])
+    page.locator('#cred-card-0').wait_for()
+    page.wait_for_function('maxAgeVar === 3600')
+    assert page.locator('#welcome').inner_text() == '<b>Alex</b>'
+    assert not page.locator('#welcome b').count()
+    assert [write['endpoint'] for write in state['writes']] == ['refreshAccessToken']
+    page.evaluate('logout()')
+    page.wait_for_url('**/login/')
+    assert state['writes'][-1]['endpoint'] == 'logout'
+    assert not state['errors'], '\n'.join(state['errors'])
+    context.close()
+
+    context = browser.new_context()
+    state = install_routes(context, 'user')
+    page = context.new_page()
+    page.route('http://portal.test/', lambda route: route.fulfill(content_type='text/html', body='Session renewed'))
+    page.route('**/auth/retokenize/', lambda route: route.fulfill(content_type='text/html', body='''
+        <script src="/auth/assets/js/auth.js"></script><script>retokenizeAccessToken();</script>'''))
+    page.goto('http://portal.test/auth/retokenize/')
+    page.wait_for_url('http://portal.test/')
+    assert not state['reads'], 'Renewal page requested account data without an access token'
+    assert [write['endpoint'] for write in state['writes']] == ['refreshAccessToken']
+    context.close()
+    print('PASS: delayed session initialization, refresh scheduling, logout and token-free renewal')
+
+
 def main():
     """Run actual Bootstrap, jQuery and DataTables against all portal templates."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -535,6 +594,7 @@ def main():
             check_portal(browser, 'admin', args.screenshots)
             check_portal(browser, 'user', args.screenshots)
             check_login(browser, args.screenshots)
+            check_session_initialization(browser)
         finally:
             browser.close()
 
