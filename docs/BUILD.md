@@ -14,7 +14,7 @@ This guide provides detailed instructions for building and installing uFastAuthD
 
 ### Build Dependencies
 - **CMake** >= 3.12
-- **libMantids30** (development and SQLite packages)
+- **libMantids30** (development, SQLite and Runtime Sensing packages)
 - **SQLite3** (development headers)
 - **OpenSSL** (development headers)
 - **Boost** (regex, thread and json components)

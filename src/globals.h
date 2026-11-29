@@ -4,6 +4,7 @@
 
 #include <Mantids30/Runtime/Logs/applog.h>
 #include <Mantids30/Runtime/Logs/rpclog.h>
+#include <Mantids30/Runtime/Sensing/resource_sensing.h>
 #include <Mantids30/Protocol/FastRPC1/fastrpc.h>
 #include <Mantids30/Server/WebRESTFul/apiserver_core.h>
 
@@ -46,6 +47,8 @@ public:
     static std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> rpcLog;
     static std::shared_ptr<Mantids30::Runtime::Logs::AppLog> appLog;
     static boost::property_tree::ptree pConfig;
+    /** @brief Process-wide bounded OS histories, shared by all portals in this daemon. */
+    static Mantids30::Runtime::Sensing::ResourceSensing resourceSensing;
 
 private:
     static bool doCreateNewAdminAccount;

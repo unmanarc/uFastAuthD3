@@ -22,6 +22,7 @@
 #include <sys/types.h>
 
 #include <cinttypes>
+#include <stdexcept>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -137,6 +138,24 @@ public:
             _exit(-3);
         }
 
+        // Collect one daemon-wide history before exposing the administration API.
+        try
+        {
+            const auto capacity = Globals::pConfig.get<int64_t>("ResourceMonitor.SamplesPerSeries", 300);
+            if (capacity < 1 || capacity > 3000)
+            {
+                throw std::invalid_argument("ResourceMonitor.SamplesPerSeries must be between 1 and 3000");
+            }
+            Globals::resourceSensing.start(static_cast<size_t>(capacity),
+                {{"3s", std::chrono::seconds(3)}, {"1m", std::chrono::seconds(60)},
+                 {"60m", std::chrono::seconds(3600)}}, "uFastAuthD3");
+        }
+        catch (const std::exception &error)
+        {
+            LOG_APP->log0(__func__, Logs::LogLevel::CRITICAL, "Cannot start resource sensing: %s", error.what());
+            return -10;
+        }
+
         /*
         // Creates the FastRPC Implementation
         Globals::setFastRPC(new FastRPCImpl); */
@@ -185,7 +204,11 @@ public:
         return 0;
     }
 
-    void _shutdown() override {}
+    /** @brief Interrupt and join the resource sampler during normal shutdown. */
+    void _shutdown() override
+    {
+        Globals::resourceSensing.stop();
+    }
 };
 
 int main(int argc, char *argv[])

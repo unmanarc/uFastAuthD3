@@ -1,0 +1,38 @@
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
+<script>
+    document.getElementById("apptitle").textContent = "Performance";
+    document.getElementById("pageDescription").textContent = "Live CPU, memory and I/O usage for the authentication daemon and its host.";
+</script>
+
+<section class="resource-dashboard" id="resource-dashboard" aria-labelledby="apptitle" aria-busy="true">
+    <link rel="stylesheet" href="/assets/css/resources.css">
+    <div class="resource-heading">
+        <h2 class="h5 mb-0">OS resource usage</h2>
+        <label for="resource-resolution">Resolution <select class="form-select" id="resource-resolution"><option value="3s">3 seconds</option><option value="1m">1 minute</option><option value="60m">60 minutes</option></select></label>
+        <button id="resource-refresh" class="btn btn-outline-primary btn-sm" type="button" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh</button>
+    </div>
+    <div id="resource-error" class="alert alert-danger" role="alert" hidden></div>
+    <noscript><div class="alert alert-warning">Enable JavaScript to load performance measurements.</div></noscript>
+    <p class="resource-note" id="resource-message" role="status" aria-live="polite">Loading process measurements…</p>
+    <div class="resource-legend" aria-label="Chart series"><span><i style="--component-color:#2264c5" aria-hidden="true"></i>uFastAuthD3</span><span>Read: solid line · Write: dashed line</span></div>
+    <div class="resource-charts">
+        <figure class="card resource-chart"><h3>CPU usage <small>% of host capacity</small></h3><svg id="resource-chart-cpu" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Process CPU history" aria-describedby="resource-readout-cpu"></svg><figcaption class="resource-readout" id="resource-readout-cpu"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Resident memory <small>MiB</small></h3><svg id="resource-chart-memory" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Process resident memory history" aria-describedby="resource-readout-memory"></svg><figcaption class="resource-readout" id="resource-readout-memory"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Host CPU <small>% of host capacity</small></h3><svg id="resource-chart-systemcpu" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Host CPU history" aria-describedby="resource-readout-systemcpu"></svg><figcaption class="resource-readout" id="resource-readout-systemcpu"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Host RAM <small>% used</small></h3><svg id="resource-chart-systemmemory" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Host RAM usage history" aria-describedby="resource-readout-systemmemory"></svg><figcaption class="resource-readout" id="resource-readout-systemmemory"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Logical I/O <small>KiB/s · includes cached I/O</small></h3><svg id="resource-chart-io" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Process read and write I/O history" aria-describedby="resource-readout-io"></svg><figcaption class="resource-readout" id="resource-readout-io"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Storage I/O <small>KiB/s · OS storage counters</small></h3><svg id="resource-chart-storage" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Process storage read and write history" aria-describedby="resource-readout-storage"></svg><figcaption class="resource-readout" id="resource-readout-storage"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Threads</h3><svg id="resource-chart-threads" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Process thread count history" aria-describedby="resource-readout-threads"></svg><figcaption class="resource-readout" id="resource-readout-threads"></figcaption></figure>
+        <figure class="card resource-chart"><h3>Open descriptors / handles</h3><svg id="resource-chart-handles" viewBox="0 0 660 240" role="img" tabindex="0" aria-label="Process descriptor and handle history" aria-describedby="resource-readout-handles"></svg><figcaption class="resource-readout" id="resource-readout-handles"></figcaption></figure>
+    </div>
+    <div class="resource-components">
+        <article class="card resource-component"><h3>uFastAuthD3 <span id="resource-status-daemon">Connecting</span></h3><dl id="resource-details-daemon"></dl><p class="resource-samples" id="resource-samples-daemon"></p></article>
+    </div>
+    <p class="resource-note">History is kept in memory and resets when the daemon restarts. All portals share this process. CPU and I/O rates become available after two samples of the selected resolution. Move over a chart to inspect measurements, or focus it and use the arrow keys. Host totals reflect OS capacity, including when running in a container.</p>
+    <script src="/assets/js/resources.js"></script>
+</section>
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

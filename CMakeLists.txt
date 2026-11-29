@@ -100,6 +100,7 @@ set(Mantids30_LIBRARIES
     Mantids30_Core_Helpers
     Mantids30_Runtime_Service
     Mantids30_Runtime_Logs
+    Mantids30_Runtime_Sensing
     Mantids30_Scripting_JSONExprEval
     Mantids30_Scripting_MantidsLang
     Mantids30_DataFormat_JWT

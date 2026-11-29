@@ -110,6 +110,16 @@ For detailed information on the web portals (Admin, Login, User) and shared reso
 
 For application image uploads and startup synchronization, see [Application icons and logos](docs/APPLICATION-BRANDING.md).
 
+The Admin portal's **Performance** page (`/performance`) shows process and host CPU,
+RAM, logical/storage I/O, threads and open descriptors. It requires `CONFIG_READ`.
+Histories use the same Mantids30 Runtime Sensing monitor as uLogEventAudit3, with
+3-second, 1-minute and 1-hour resolutions. Each retains 300 samples by default
+(15 minutes, 5 hours and 12.5 days); set `ResourceMonitor.SamplesPerSeries` from
+1 to 3000 to change retention. Histories reset on daemon restart. CPU is normalized
+to total host capacity; host totals do not represent container limits. Missing
+OS counters remain unavailable, and CPU/I/O rates need two samples per resolution.
+The sampler runs independently of browser polling and shares one history across all portals.
+
 ---
 
 ## 🔐 Security

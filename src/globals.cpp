@@ -5,6 +5,7 @@ IdentityManager *Globals::identityManager = nullptr;
 std::shared_ptr<Mantids30::Runtime::Logs::AppLog> Globals::appLog = nullptr;
 std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> Globals::rpcLog = nullptr;
 boost::property_tree::ptree Globals::pConfig;
+Mantids30::Runtime::Sensing::ResourceSensing Globals::resourceSensing;
 bool Globals::doCreateNewAdminAccount = false;
 Mantids30::Server::WebRESTFul::APIServerCore *Globals::webLoginServer = nullptr;
 
