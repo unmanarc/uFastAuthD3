@@ -141,7 +141,7 @@
                 fieldValues: fieldValues,
             }),
             success: function (response, textStatus, xhr) {
-
+                accountImages.refresh();
                 $.ajax({
                     url: '/api/v1/changeAccountFlags',
                     type: 'PATCH',
@@ -229,6 +229,9 @@
                         case 'NUMBER':
                             inputField = `<input type="number" class="form-control" id='${encodedFieldName}'>`;
                             break;
+                        case 'IMAGE':
+                            inputField = `<input type="hidden" id='${encodedFieldName}'>`;
+                            break;
                         case 'CHECKBOX':
                             inputField = `<input type="checkbox" class="form-check-input" id='${encodedFieldName}'>`;
                             break;
@@ -260,6 +263,10 @@
                     // Set the description text for the span element
                     document.getElementById(`desc-${encodedFieldName}`).textContent = fieldDescription;
                     const inputElement = $(`#${encodedFieldName}`);
+                    if (fieldType === 'IMAGE') {
+                        accountImages.mount(inputElement[0], field, displayUpdateFunction);
+                        return;
+                    }
 
                     // Always attach input/change event to show the update button
                     if (fieldType === 'TEXTLINE' || fieldType === 'TEXTAREA' || fieldType === 'EMAIL' || fieldType === 'NUMBER' || fieldType === 'PASSWORD') {
@@ -300,7 +307,9 @@
                         }
                     }
 
-                    if (value === null || value === undefined) return;
+                    if (value === null || value === undefined) {
+                        return;
+                    }
 
                     if (inputElement.length > 0) {
                         if (fieldType === 'CHECKBOX') {

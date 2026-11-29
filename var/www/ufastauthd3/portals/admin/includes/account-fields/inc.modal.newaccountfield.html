@@ -3,12 +3,43 @@
     let accountFieldModalMode = 'create';
     // This property has no editable control; retain it when other settings are saved.
     let accountFieldIsOptional = true;
+    let accountFieldAttributes = {};
 
+    /** @brief Load image constraints while retaining other saved field attributes. */
+    function setImagePolicy(policy) {
+        $('#imageMaxKB').val((policy.maxBytes ?? 2097152) / 1024);
+        $('#imageMaxWidth').val(policy.maxWidth ?? 4096);
+        $('#imageMaxHeight').val(policy.maxHeight ?? 4096);
+        $('#imageMimeTypes').val(policy.mimeTypes ?? ['image/jpeg', 'image/png', 'image/gif']);
+    }
+
+    /** @brief Serialize explicit server-enforced image upload constraints. */
+    function readImagePolicy() {
+        return {...accountFieldAttributes.image,
+            maxBytes: Number($('#imageMaxKB').val()) * 1024,
+            maxWidth: Number($('#imageMaxWidth').val()),
+            maxHeight: Number($('#imageMaxHeight').val()),
+            mimeTypes: $('#imageMimeTypes').val() ?? []};
+    }
+
+    /** @brief Update the type icon and keep images outside login and token configuration. */
     function updateFieldTypeIcon() {
         var fieldType = document.getElementById("fieldType").value;
         var icon = document.getElementById("fieldTypeIcon");
         icon.className = 'fa-solid';
+        const imageField = fieldType === 'IMAGE';
+        document.querySelectorAll('.image-policy').forEach(row => { row.hidden = !imageField; });
+        for (const id of ['isLoginIdentifier', 'isUnique', 'includeInToken']) {
+            const control = document.getElementById(id);
+            control.disabled = imageField || (id === 'isUnique' && document.getElementById('isLoginIdentifier').checked);
+            if (imageField) {
+                control.checked = false;
+            }
+        }
         switch (fieldType) {
+            case 'IMAGE':
+                icon.classList.add('fa-image');
+                break;
             case 'TEXTLINE':
                 icon.classList.add('fa-font');
                 break;
@@ -51,6 +82,8 @@
         // Reset modal mode to "create"
         accountFieldModalMode = 'create';
         accountFieldIsOptional = true;
+        accountFieldAttributes = {};
+        setImagePolicy({});
 
         // Reset text inputs
         document.getElementById("fieldName").value = "";
@@ -117,6 +150,8 @@
             success: function (response, textStatus, xhr) {
                 // Built-in and older fields can omit any optional attribute group.
                 const attributes = response.extendedAttributes ?? {};
+                accountFieldAttributes = attributes;
+                setImagePolicy(attributes.image ?? {});
                 const behavior = attributes.behavior ?? {};
                 const visibility = attributes.visibility ?? {};
                 const security = attributes.security ?? {};
@@ -155,6 +190,7 @@
 
                 // Apply isUnique state based on isLoginIdentifier
                 updateIsUniqueState();
+                updateFieldTypeIcon();
 
                 // Change modal title to "Edit Accounts Field"
                 document.getElementById("modalCreateAccountFieldLabel").innerText = "Edit Accounts Field";
@@ -217,7 +253,10 @@
                 isLoginIdentifier: $("#isLoginIdentifier:checked").length > 0,
                 isOptionalField: accountFieldIsOptional,
                 extendedAttributes: {
+                    ...accountFieldAttributes,
+                    ...($('#fieldType').val() === 'IMAGE' ? {image: readImagePolicy()} : {}),
                     visibility: {
+                        ...accountFieldAttributes.visibility,
                         includeInToken: $("#includeInToken:checked").length > 0,
                         includeInAPISync: $("#includeInAPISync:checked").length > 0
                         /*
@@ -226,9 +265,11 @@
                         */
                     },
                     behavior: {
+                        ...accountFieldAttributes.behavior,
                         regexpValidator: $("#fieldRegexpValidator").val()
                     },
                     security: {
+                        ...accountFieldAttributes.security,
                         canUserEdit: $("#canUserEdit:checked").length > 0,
                         canUserView: $("#canUserView:checked").length > 0
                     }
@@ -312,6 +353,7 @@
                                     <option value="PASSWORD">Secret</option>
                                     <option value="EMAIL">Email</option>
                                     <option value="NUMBER">Number</option>
+                                    <option value="IMAGE">Image</option>
                                     <option value="CHECKBOX">Checkbox (Boolean)</option>
                                 </select>
                             </div>
@@ -323,6 +365,18 @@
                             <h6>Field Options</h6>
                             <hr>
                         </td>
+                    </tr>
+                    <tr class="image-policy" hidden>
+                        <td align="right">Maximum upload size (KB):</td>
+                        <td><input type="number" class="form-control" id="imageMaxKB" min="1" max="2048" value="2048"></td>
+                    </tr>
+                    <tr class="image-policy" hidden>
+                        <td align="right">Maximum width / height:</td>
+                        <td><div class="d-flex gap-2"><input type="number" class="form-control" id="imageMaxWidth" aria-label="Maximum image width" min="1" max="4096" value="4096"><input type="number" class="form-control" id="imageMaxHeight" aria-label="Maximum image height" min="1" max="4096" value="4096"></div></td>
+                    </tr>
+                    <tr class="image-policy" hidden>
+                        <td align="right">Allowed upload types:</td>
+                        <td><select multiple class="form-select" id="imageMimeTypes" aria-label="Allowed image types"><option value="image/jpeg" selected>JPEG</option><option value="image/png" selected>PNG</option><option value="image/gif" selected>Static GIF</option></select><small class="text-muted">Recommended: 400×400 pixels. Noncompliant images are rejected; accepted originals are preserved. Excluded from tokens and login identifiers.</small></td>
                     </tr>
                     <!--         <tr>
                         <td align="right">Is Optional Field:</td>
