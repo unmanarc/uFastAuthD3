@@ -7,14 +7,45 @@
  * - sessionTimeout: Stores the ID of the setTimeout function used to manage session countdown.
  */
 
-//<%jvar/ufad3_maxAge:maxAge%>//
-//<%jvar/ufad3_accountUUID:user%>//
-//<%jfunc/ufad3_applicationPublicData:GET/v1/getApplicationPublicData({})%>//
-//<%jfunc/ufad3_accountPublicData:GET/v1/getUserPublicData({})%>//
-
-let maxAgeVar = ufad3_maxAge;
+let ufad3_applicationPublicData = null;
+let ufad3_accountPublicData = null;
+let maxAgeVar = 0;
 let sessionTimeout = null;
 
+/** @brief Read public session data through the same-origin authentication proxy. */
+async function fetchSessionPublicData(endpoint) {
+  const response = await fetch('/auth/api/v1/' + endpoint, { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error('Unable to load session data');
+  }
+  return response.json();
+}
+
+// Retokenization also loads this static helper, but must work without an access token.
+const ufad3SessionReady = window.location.pathname.startsWith('/auth/retokenize')
+  ? Promise.resolve(null)
+  : Promise.all([
+      fetchSessionPublicData('getApplicationPublicData'),
+      fetchSessionPublicData('getUserPublicData')
+    ]).then(([application, account]) => {
+      // Retain the public objects consumed by credential dialogs and logout.
+      ufad3_applicationPublicData = { body: application };
+      ufad3_accountPublicData = { body: account };
+      maxAgeVar = account.maxAge;
+      if (maxAgeVar <= 10) {
+        refreshAccessToken();
+      } else {
+        startAccessRetokenizerTimer();
+      }
+      startSessionPublicDataMonitor();
+      initSessionInactivityMonitor();
+      return account;
+    }).catch(() => {
+      updateSessionFailed();
+      return null;
+    });
+
+/** @brief Return to sign-in when the session can no longer be initialized or refreshed. */
 function updateSessionFailed() {
   alert("Session Update Failed");
   window.location.href = '/login/';
@@ -43,7 +74,9 @@ function refreshAccessToken() {
     method: 'POST',
   })
   .then(response => {
-    if (!response.ok) throw new Error('Network response was not ok');
+    if (!response.ok) {
+      throw new Error('Network response was not ok');
+    }
     return response.json();
   })
   .then(data => {
@@ -66,7 +99,9 @@ function retokenizeAccessToken() {
     method: 'POST',
   })
   .then(response => {
-    if (!response.ok) throw new Error('Network response was not ok');
+    if (!response.ok) {
+      throw new Error('Network response was not ok');
+    }
     window.location.href = '/';
   })
   .catch(() => {
@@ -78,14 +113,19 @@ function retokenizeAccessToken() {
  * Logs out the user by submitting the LogoutToken via a form POST to the callback URL.
  * This causes the browser to navigate away from the current page.
  */
-function logout() {
+async function logout() {
+  if (!await ufad3SessionReady) {
+    return;
+  }
   // Check if login mode is EMBEDDED
   if (ufad3_applicationPublicData && ufad3_applicationPublicData.body.loginMode === "EMBEDDED") {
     fetch('/auth/api/v1/logout', {
       method: 'POST',
     })
     .then(response => {
-      if (!response.ok) throw new Error('Network response was not ok');
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
       window.location.href = '/login/';
     })
     .catch(() => {
@@ -99,7 +139,9 @@ function logout() {
       method: 'GET',
     })
     .then(response => {
-      if (!response.ok) throw new Error('Network response was not ok');
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
       return response.json();
     })
     .then(response => {
@@ -157,9 +199,6 @@ function startAccessRetokenizerTimer() {
   }
 }
 
-// Initialize the session timer when the script loads, starting the countdown
-startAccessRetokenizerTimer();
-
 /**
  * Monitors the SessionPublicData cookie.
  * If the cookie is missing, redirects the user to /login.
@@ -179,15 +218,13 @@ function startSessionPublicDataMonitor() {
   }, 1000);
 }
 
-// Start the SessionPublicData cookie monitor
-startSessionPublicDataMonitor();
-
 /**
  * Session Inactivity Timeout System
  * Monitors user activity and shows a warning overlay when the user is inactive.
  * If the user does not respond, they will be logged out.
  */
-(function() {
+/** @brief Initialize inactivity monitoring after application policy has loaded. */
+function initSessionInactivityMonitor() {
     // Extract session configuration from ufad3_applicationPublicData
     const sessionConfig = ufad3_applicationPublicData && 
                           ufad3_applicationPublicData.body && 
@@ -221,7 +258,9 @@ startSessionPublicDataMonitor();
      * Creates and shows the inactivity warning overlay.
      */
     function showInactivityOverlay() {
-        if (isOverlayVisible) return;
+        if (isOverlayVisible) {
+            return;
+        }
         isOverlayVisible = true;
         graceTimeRemaining = inactivityGraceTime;
         
@@ -458,4 +497,4 @@ startSessionPublicDataMonitor();
     } else {
         initInactivityMonitor();
     }
-})();
+}

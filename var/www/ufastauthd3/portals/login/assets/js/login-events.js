@@ -2,8 +2,22 @@
 // Login Events - Event handlers and page initialization
 // ============================================================
 
-$(document).ready(function () {
-    $("#version").text(softwareVersion);
+/** @brief Load public application settings before enabling authentication forms. */
+$(document).ready(async function () {
+    let loginSettings;
+    try {
+        // The application proxy supplies its API key; domain login selects by ID.
+        const query = encodeURIComponent(JSON.stringify({ app: urlParams.get('app') || '' }));
+        const response = await fetch('api/v1/getApplicationLoginPublicData?' + query, { cache: 'no-store' });
+        if (!response.ok) {
+            throw new Error('Unable to load sign-in settings');
+        }
+        loginSettings = await response.json();
+    } catch (error) {
+        updateTextMessage('Unable to load sign-in settings. Please try again.');
+        $('#retryLoginSettings').removeClass('d-none');
+        return;
+    }
 
     // Keep password visibility local to each field and expose the toggle state.
     $('[data-password-target]').on('click', function () {
@@ -30,12 +44,13 @@ $(document).ready(function () {
         loggedInGETParsedParam = false;
     }
 
-    if (ufad3_loginMode.body.app.name === null || ufad3_loginMode.body.app.name === "") {
+    if (!loginSettings.app.name) {
         // Override appName to IAM_USRPORTAL
         window.location.href = "./?app=IAM_USRPORTAL";
+        return;
     }
-    appName = ufad3_loginMode.body.app.name;
-    const branding = ufad3_loginMode.body.app.branding || {};
+    appName = loginSettings.app.name;
+    const branding = loginSettings.app.branding || {};
     applicationBrandingUI.setLogo(document.getElementById('applicationLoginLogo'), branding.logo);
     if (applicationBrandingUI.isImageURL(branding.icon)) {
         const favicon = document.createElement('link');
@@ -47,11 +62,11 @@ $(document).ready(function () {
     // Set default "Keep me signed in" state based on session cookie configuration
     // If session cookies are used by default, user stays logged in automatically, so unchecked
     // If session cookies are NOT used by default, check it so user can choose to stay signed in
-    const useSessionCookiesByDefault = ufad3_loginMode.body.app.session.useSessionCookiesByDefault;
+    const useSessionCookiesByDefault = loginSettings.app.session.useSessionCookiesByDefault;
     $("#keepAuthenticated").prop("checked", !useSessionCookiesByDefault);
 
-    $("#appDescription").text(ufad3_loginMode.body.app.description).css("font-weight", "bold");
-    document.title = ufad3_loginMode.body.app.description + " Login";
+    $("#appDescription").text(loginSettings.app.description).css("font-weight", "bold");
+    document.title = loginSettings.app.description + " Login";
 
     // Validate if 'redirectURI' exists and is a valid base64 string
     if (!encodedRedirectURI) {
@@ -65,6 +80,9 @@ $(document).ready(function () {
             return;
         }
     }
+
+    $('#usernameForm :input').prop('disabled', false);
+    $('#username').focus();
 
     // Load refresh token from cookie and validate session
     cachedCookieData = parseLoginCookie();
