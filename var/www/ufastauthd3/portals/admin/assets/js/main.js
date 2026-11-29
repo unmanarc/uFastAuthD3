@@ -112,5 +112,6 @@ async function ajaxLoadInfo() {
   const account = await ufad3SessionReady;
   if (account) {
     portalUI.setAccountName(account.displayName);
+    await accountImages.refresh();
   }
 }

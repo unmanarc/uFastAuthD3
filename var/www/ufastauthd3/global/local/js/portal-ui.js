@@ -10,6 +10,10 @@
 
     /** @brief Serialize checkbox fields using the string format accepted by the account API. */
     function readAccountFieldValue(field) {
+        if (field.dataset.imageLoading === 'true') {
+            showTextToastError('Please wait for the selected image to finish loading.');
+            throw new Error('Image loading is still in progress.');
+        }
         return field.type === 'checkbox' ? String(field.checked) : $(field).val();
     }
 
@@ -26,7 +30,8 @@
             const parts = name.split(/\s+/u);
             const initials = [parts[0], ...(parts.length > 1 ? [parts.at(-1)] : [])]
                 .map(part => Array.from(part)[0]).join('').toLocaleUpperCase();
-            avatar.textContent = initials;
+            avatar.replaceChildren(document.createTextNode(initials));
+            avatar.classList.remove('has-account-image');
         }
         if (menu) {
             menu.setAttribute('aria-label', `Account menu for ${name}`);

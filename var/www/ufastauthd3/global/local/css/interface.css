@@ -1168,3 +1168,15 @@ div.dt-container .dt-info {
         overflow: visible;
     }
 }
+
+/* Profile identity uses the same circular photo treatment at every account surface. */
+.portal-avatar, .account-image-preview { position: relative; overflow: hidden; flex-shrink: 0; }
+.portal-avatar img, .account-image-preview img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.has-account-image > i { visibility: hidden; }
+.account-image-preview { width: 96px; height: 96px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--bs-secondary-bg); color: var(--bs-secondary-color); font-size: 2rem; }
+.profile-identity { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 2rem; }
+.profile-identity-avatar { width: 144px; height: 144px; font-size: 3rem; }
+.account-image-control { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.account-image-actions { display: grid; gap: .5rem; flex: 1; min-width: 180px; }
+.account-image-actions button { justify-self: start; }
+@media (max-width: 575.98px) { .profile-identity { flex-direction: column; text-align: center; } }

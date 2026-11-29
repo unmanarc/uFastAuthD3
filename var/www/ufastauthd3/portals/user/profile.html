@@ -22,6 +22,15 @@
     <h2 class="h5 mb-0"><i class="fa-solid fa-user-circle"></i> Personal Information</h2>
   </div>
   <div class="card-body">
+    <div class="profile-identity">
+      <span class="account-image-preview profile-identity-avatar" data-account-image role="img" aria-label="Your profile photo">
+        <i class="fa-solid fa-user" aria-hidden="true"></i>
+      </span>
+      <div>
+        <h3 class="h5">Your profile</h3>
+        <p class="text-muted mb-0">Make this account yours with a profile photo.</p>
+      </div>
+    </div>
     <table width="100%" style="border-spacing: 10px; border-collapse: separate;" id="detailsTable">
       <!-- Dynamic fields will be inserted here -->
     </table>
@@ -110,6 +119,7 @@
       }),
       success: function (response, textStatus, xhr) {
         realoadAccountDetails();
+        accountImages.refresh();
         showTextToastSuccess("Account details updated successfully.");
 
       },
@@ -144,8 +154,8 @@
           const fieldDescription = field.description || fieldName;
           const encodedFieldName = unescape(encodeURIComponent(fieldName)).split('').map(char => char.charCodeAt(0).toString(16).padStart(2, '0')).join('');
 
-          // Safely read canUserEdit (defaults to true if missing or undefined)
-          const canUserEdit = field.extendedAttribs?.security?.canUserEdit !== false;
+          // Match the server permission policy: editing requires explicit consent.
+          const canUserEdit = field.extendedAttribs?.security?.canUserEdit === true;
           const disabledAttr = !canUserEdit ? ' disabled' : '';
 
           switch (fieldType) {
@@ -163,6 +173,9 @@
               break;
             case 'NUMBER':
               inputField = `<input type="number" class="form-control" id='${encodedFieldName}'${disabledAttr}>`;
+              break;
+            case 'IMAGE':
+              inputField = `<input type="hidden" id='${encodedFieldName}'${disabledAttr}>`;
               break;
             case 'CHECKBOX':
               inputField = `<input type="checkbox" class="form-check-input" id='${encodedFieldName}'${disabledAttr}>`;
@@ -192,9 +205,13 @@
 
           document.getElementById(`desc-${encodedFieldName}`).textContent = fieldDescription;
           const inputElement = $(`#${encodedFieldName}`);
+          if (fieldType === 'IMAGE') {
+            accountImages.mount(inputElement[0], field, displayUpdateFunction);
+            return;
+          }
 
           // Enforce disabled state via jQuery for safety
-          const canUserEdit = field.extendedAttribs?.security?.canUserEdit !== false;
+          const canUserEdit = field.extendedAttribs?.security?.canUserEdit === true;
           if (!canUserEdit) {
             inputElement.prop('disabled', true);
           }
