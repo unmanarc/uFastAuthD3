@@ -16,7 +16,7 @@
         $('#totp-tab-create').parent().hide();
         $('#strength-tab-create').parent().hide();
 
-        $('#createFunction').off('change').on('change', function () {
+        $('#createFunction').off('change.authSlot').on('change.authSlot', function () {
             const $dropdown = $(this);
             const wasFocused = document.activeElement;
 
@@ -24,15 +24,17 @@
                 $('#totp-tab-create').parent().show();
                 $('#strength-tab-create').parent().hide();
 
-                if ($("#createDescription").val() == 'Password Slot')
+                if ($("#createDescription").val() == 'Password Slot') {
                     $("#createDescription").val('TOTP Slot');
+                }
 
             } else {
                 $('#totp-tab-create').parent().hide();
                 $('#strength-tab-create').parent().show();
 
-                if ($("#createDescription").val() == 'TOTP Slot')
+                if ($("#createDescription").val() == 'TOTP Slot') {
                     $("#createDescription").val('Password Slot');
+                }
             }
 
             // Always keep "Slot Details" as the active tab
@@ -124,17 +126,11 @@
 
                             <div class="row mb-3 align-items-center">
                                 <div class="col-md-4 text-end">
-                                    <label for="createFunction" class="form-label mb-0">Function:</label>
+                                    <label for="createFunction" class="form-label mb-0">Authentication Method:</label>
                                 </div>
                                 <div class="col-md-8">
-                                    <select id="createFunction" class="form-select">
-                                        <option value="0">Plain Text</option>
-                                        <option value="1">SHA256</option>
-                                        <option value="2">SHA512</option>
-                                        <option value="3">SSHA256 (Salted SHA-256)</option>
-                                        <option value="4">SSHA512 (Salted SHA-512)</option>
-                                        <option value="5">TOTP (Time Based OTP)</option>
-                                    </select>
+                                    <select id="createFunction" class="form-select" aria-describedby="createFunctionHelp"></select>
+                                    <div id="createFunctionHelp" aria-live="polite"></div>
                                 </div>
                             </div>
 

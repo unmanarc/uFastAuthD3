@@ -57,17 +57,11 @@
 
                             <div class="row mb-3 align-items-center">
                                 <div class="col-md-4 text-end">
-                                    <label for="editFunction" class="form-label mb-0">Function:</label>
+                                    <label for="editFunction" class="form-label mb-0">Authentication Method:</label>
                                 </div>
                                 <div class="col-md-8">
-                                    <select id="editFunction" class="form-control" disabled>
-                                        <option value="0">Plain Text</option>
-                                        <option value="1">SHA256</option>
-                                        <option value="2">SHA512</option>
-                                        <option value="3">SSHA256 (Salted SHA-256)</option>
-                                        <option value="4">SSHA512 (Salted SHA-512)</option>
-                                        <option value="5">TOTP (Time Based OTP)</option>
-                                    </select>
+                                    <select id="editFunction" class="form-select" aria-describedby="editFunctionHelp" disabled></select>
+                                    <div id="editFunctionHelp" aria-live="polite"></div>
                                 </div>
                             </div>
 
@@ -153,7 +147,7 @@
 
         $("#editSlotID").val(slotId);
         $("#editDescription").val(slot['description']);
-        $("#editFunction").val(slot['passwordFunction']);
+        $("#editFunction").val(slot['passwordFunction']).trigger('change');
         $("#editDefaultExpiration").val(slot['defaultExpirationSeconds'] ?? 0);
         $("#editTotp2FAStepsToleranceWindow").val(slot['totp2FAStepsToleranceWindow'] ?? 0);
         $("#editCanSkipWhenExpired").prop("checked", slot['canSkipWhenExpired'] ?? false);

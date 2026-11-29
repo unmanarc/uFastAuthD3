@@ -20,7 +20,7 @@
                     <tr>
                         <th scope="col">Slot ID</th>
                         <th scope="col">Description</th>
-                        <th scope="col">Hash Function</th>
+                        <th scope="col">Authentication Method</th>
                         <th scope="col" style="text-align: right;">Controls</th>
                     </tr>
                 </thead>
@@ -32,23 +32,93 @@
 </div>
 
 <script>
-    function intFunctionToString(func) {
-        switch (func) {
-            case 0:
-                return "Plain";
-            case 1:
-                return "SHA256";
-            case 2:
-                return "SHA512";
-            case 3:
-                return "SSHA256 (Salted SHA-256)";
-            case 4:
-                return "SSHA512 (Salted SHA-512)";
-            case 5:
-                return "TOTP (Time Based OTP)";
-            default:
-                return "Unknown";
+    // Keep API identifiers unchanged and share presentation across the table and dialogs.
+    const authenticationMethods = [
+        {
+            label: 'Password Authentication (Using Plain Text)',
+            badge: 'Plain text',
+            tone: 'danger',
+            help: 'Passwords are stored without hashing. Anyone who can read the credential database can read the passwords.'
+        },
+        {
+            label: 'Hashed Password Authentication (Using SHA-256)',
+            badge: 'Unsalted hash',
+            tone: 'warning',
+            help: 'No salt is added. If hashes are exposed, passwords may be recovered using precomputed rainbow tables or rapid offline guessing.'
+        },
+        {
+            label: 'Hashed Password Authentication (Using SHA-512)',
+            badge: 'Unsalted hash',
+            tone: 'warning',
+            help: 'No salt is added. If hashes are exposed, passwords may be recovered using precomputed rainbow tables or rapid offline guessing.'
+        },
+        {
+            label: 'Hashed Password Authentication (Using Salted SHA-256)',
+            badge: 'Salted hash',
+            tone: 'success',
+            help: 'A random salt is added to each password before hashing to help protect against rainbow table attacks.'
+        },
+        {
+            label: 'Hashed Password Authentication (Using Salted SHA-512)',
+            badge: 'Salted hash',
+            tone: 'success',
+            help: 'A random salt is added to each password before hashing to help protect against rainbow table attacks.'
+        },
+        {
+            label: 'Time-Based Token Authentication (TOTP)',
+            compatibility: 'Compatible with Google Authenticator and other TOTP apps.',
+            badge: 'Time-based token',
+            tone: 'info',
+            help: 'An authenticator app generates short-lived codes from a shared secret. Use with a password for two-factor authentication. Codes can still be stolen through phishing; protect the shared secret.'
         }
+    ];
+
+    /** @brief Render a method with a security badge accessible by mouse and keyboard. */
+    function renderAuthenticationMethod(container, func, includeLabel = true) {
+        const method = authenticationMethods[func] ?? {
+            label: 'Unknown Authentication Method',
+            badge: 'Unknown method',
+            tone: 'secondary',
+            help: 'This authentication method is not recognized. Its security properties are unknown.'
+        };
+        const $container = $(container);
+        // Dispose tooltips before replacing their triggers, including an open tooltip.
+        $container.find('[data-bs-toggle="tooltip"]').each(function () {
+            bootstrap.Tooltip.getInstance(this)?.dispose();
+        });
+        $container.empty();
+        if (includeLabel) {
+            $container.append($('<div>').text(method.label));
+        } else {
+            // Native selects truncate long labels on narrow screens.
+            $container.append($('<small class="d-block d-md-none fw-semibold mt-2">').text(method.label));
+        }
+        if (method.compatibility) {
+            $container.append($('<small class="d-block text-body-secondary mt-1">').text(method.compatibility));
+        }
+        const $badge = $('<button type="button" class="badge border-0 mt-2" data-bs-toggle="tooltip">')
+            .addClass(`text-bg-${method.tone}`)
+            .attr('title', method.help)
+            .attr('aria-label', `${method.badge}: ${method.help}`)
+            .text(method.badge + ' ')
+            .append('<i class="fa-solid fa-circle-info" aria-hidden="true"></i>');
+        $container.append($badge);
+        new bootstrap.Tooltip($badge[0], { container: 'body', trigger: 'hover focus' });
+        if (!includeLabel) {
+            // Keep guidance visible in dialogs for touch users as well.
+            $container.append($('<small class="d-block text-body-secondary mt-2">').text(method.help));
+        }
+    }
+
+    /** @brief Populate a dialog from the same method descriptions used in the table. */
+    function initializeAuthenticationMethodSelect(selectId) {
+        const $select = $('#' + selectId).empty();
+        authenticationMethods.forEach(function (method, id) {
+            $select.append($('<option>').val(id).text(method.label));
+        });
+        $select.on('change.authenticationMethod', function () {
+            renderAuthenticationMethod('#' + selectId + 'Help', this.value, false);
+        }).trigger('change');
     }
 
 
@@ -84,6 +154,9 @@
 
                 }),
             success: function (response) {
+                $('#tbody-authSlots [data-bs-toggle="tooltip"]').each(function () {
+                    bootstrap.Tooltip.getInstance(this)?.dispose();
+                });
                 $("#tbody-authSlots").empty();
                 if (response.length === 0) {
                     $('#tbody-authSlots').append('<tr><td colspan="4" class="text-center text-muted py-5">No authentication slots yet. Create one to get started.</td></tr>');
@@ -107,7 +180,7 @@
                     );
 
                     $(`#ulist-authSlotDescription-${slotId}`).text(slot["description"]);
-                    $(`#ulist-authSlotFunction-${slotId}`).text(intFunctionToString(slot["passwordFunction"]));
+                    renderAuthenticationMethod(`#ulist-authSlotFunction-${slotId}`, slot["passwordFunction"]);
                 }
 
             },
@@ -115,7 +188,12 @@
         });
     }
 
-    populateTable();
+    // Bootstrap and both dialog includes must be loaded before initializing the UI.
+    $(function () {
+        initializeAuthenticationMethodSelect('createFunction');
+        initializeAuthenticationMethodSelect('editFunction');
+        populateTable();
+    });
 </script>
 
 <!--<%include:/includes/authentication-slots/inc.modal.editauthslot.html%>-->
