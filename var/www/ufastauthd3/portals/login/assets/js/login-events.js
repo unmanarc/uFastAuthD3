@@ -3,6 +3,18 @@
 // ============================================================
 
 $(document).ready(function () {
+    $("#version").text(softwareVersion);
+
+    // Keep password visibility local to each field and expose the toggle state.
+    $('[data-password-target]').on('click', function () {
+        const input = document.getElementById(this.dataset.passwordTarget);
+        const visible = input.type === 'password';
+        input.type = visible ? 'text' : 'password';
+        this.setAttribute('aria-pressed', String(visible));
+        this.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+        $(this).find('i').toggleClass('fa-eye', !visible).toggleClass('fa-eye-slash', visible);
+    });
+
     // Focus on username input when the page loads
     $("#username").focus();
 

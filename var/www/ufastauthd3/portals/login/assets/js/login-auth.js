@@ -10,6 +10,7 @@ let cachedLastAuthorizeResponse = null;
  * Initialize authentication flow using preAuthorize API
  */
 function initializeAuthentication(username) {
+    updateTextMessage('Finding your sign-in options…');
     $.ajax({
         url: "api/v1/preAuthorize",
         type: "POST",
@@ -23,6 +24,7 @@ function initializeAuthentication(username) {
             const defaultSchemeIndex = response.defaultScheme;
             if (defaultSchemeIndex == null) {
                 updateTextMessage('ERROR: No available authentication scheme found for this user.');
+                $("#usernameForm").removeClass("d-none");
                 return;
             }
             schemesAvailable = response.availableSchemes;
@@ -35,7 +37,12 @@ function initializeAuthentication(username) {
             $("#currentSchemeId").val(defaultSchemeIndex);
             showNextSlot();
         },
-        error: showErrorWithXHR
+        error: function (xhr, status, error) {
+            // Restore a usable form when lookup fails instead of leaving an empty card.
+            $("#usernameForm").removeClass("d-none");
+            showErrorWithXHR(xhr, status, error);
+            $("#username").focus();
+        }
     });
 }
 
@@ -121,6 +128,12 @@ function handleAuthorizeResponse(response, skipStrengthValidation) {
  * Send authorization request for each slot
  */
 function authorizeCredential(username, schemeId, password) {
+    const forms = $("#genericPasswordForm, #otpForm");
+    if (forms.attr('aria-busy') === 'true') {
+        return;
+    }
+    forms.attr('aria-busy', 'true').find('button[type="submit"]').prop('disabled', true);
+    updateTextMessage('Verifying your credentials…');
     $.ajax({
         url: "api/v1/authorize",
         type: "POST",
@@ -149,6 +162,9 @@ function authorizeCredential(username, schemeId, password) {
             // Show the error message
             showErrorWithXHR(xhr, status, error);
             loggedIn = false;
+        },
+        complete: function () {
+            forms.attr('aria-busy', 'false').find('button[type="submit"]').prop('disabled', false);
         }
     });
 }
@@ -183,6 +199,7 @@ function showNextSlot() {
     const { description, passwordFunction } = currentSlot.details;
 
     updateTextMessage("Please enter your " + description);
+    $("#credentialLabel").text(description || "Password");
 
     if (passwordFunction === 5) {
         // OTP input

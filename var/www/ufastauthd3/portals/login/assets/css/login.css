@@ -1,192 +1,275 @@
-body 
-{
-  font-family: "Arial", "Helvetica", sans-serif;
-  background-color: #f0f0f0;
-  min-height: 100vh; 
+/* The sign-in form stays in document flow, including small screens and long MFA steps. */
+.login-page {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: #f3f6fa;
+    color: #182b43;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-.container-sm {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+.login-layout {
+    display: grid;
+    grid-template-columns: minmax(20rem, .95fr) minmax(26rem, 1.05fr);
+    min-height: 100vh;
+    min-height: 100dvh;
 }
 
-.brand-wrapper 
-{
-  margin-bottom: 19px; 
-}
-.brand-wrapper .logo 
-{
-  height: 80px; 
-}
-.login-card 
-{
-  border: 0;
-  border-radius: 8px;
-  box-shadow: 0 10px 30px 0 rgba(172, 168, 168, 0.43);
-  overflow: hidden; 
-}
-.login-card-img 
-{
-  border-radius: 0;
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  -o-object-fit: cover;
-  object-fit: cover; 
-}
-.login-card .card-body 
-{
-  padding: 25px 20px 20px; 
-}
-@media (max-width: 422px) 
-{
-  .login-card .card-body 
-  {
-    padding: 35px 24px; 
-  } 
-}
-.login-card-description 
-{
-  font-size: 25px;
-  color: rgb(139, 139, 139);
-  font-weight: normal;
-  margin-bottom: 23px; 
-}
-.login-card form 
-{
-  max-width: 326px; 
-}
-.login-card .form-control 
-{
-  border: 1px solid #d5dae2;
-  padding: 15px 25px;
-  margin-bottom: 20px;
-  min-height: 45px;
-  font-size: 13px;
-  line-height: 15;
-  font-weight: normal; 
-}
-.login-card .form-control::-webkit-input-placeholder 
-{
-  color: #919aa3; 
-}
-.login-card .form-control::-moz-placeholder 
-{
-  color: #919aa3; 
-}
-.login-card .form-control:-ms-input-placeholder 
-{
-  color: #919aa3; 
-}
-.login-card .form-control::-ms-input-placeholder 
-{
-  color: #919aa3; 
-}
-.login-card .form-control::placeholder 
-{
-  color: #919aa3; 
-}
-.login-card .login-btn 
-{
-  padding: 13px 20px 12px;
-  background-color: #000;
-  border-radius: 4px;
-  font-size: 17px;
-  font-weight: bold;
-  line-height: 20px;
-  color: #fff;
-  margin-bottom: 24px; 
-}
-.login-card .login-btn:hover 
-{
-  border: 1px solid #000;
-  background-color: transparent;
-  color: #000; 
+.login-introduction {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 3rem;
+    padding: 3rem clamp(2rem, 5vw, 5.5rem);
+    background: radial-gradient(ellipse at 15% 70%, #16476c 0, transparent 65%), #14273f;
+    color: #fff;
 }
 
-.login-card-footer-text 
-{
-  text-align: right;
-  font-size: 10px;
-  color: #0d2366;
-  margin-top: 10px; 
-  margin-right: 10px; 
+.login-wordmark img {
+    width: min(100%, 17rem);
+    height: auto;
 }
 
-.login-card-header-text 
-{
-  text-align: center;
-  font-size: 11px;
-  color: #b1b7c7;
-  margin-top: 3px; 
-  margin-left: 7px; 
-
+.login-introduction-content {
+    max-width: 30rem;
+    margin-block: auto;
 }
 
-.login-card-header-message
-{
-  text-align: center;
-  font-size: 13px;
-  color: #8e969f;
-  margin-top: 3px;
-  margin-left: 7px;
+.login-security-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 4rem;
+    height: 4rem;
+    margin-bottom: 2rem;
+    border: 1px solid #7dc8f34d;
+    border-radius: 1rem;
+    background: #5cb8ed12;
+    color: #75cbf5;
+    font-size: 1.875rem;
 }
 
-#appDescription
-{
-  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.3);
+.login-eyebrow {
+    margin-bottom: .75rem;
+    color: #096caa;
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
 }
 
-.shadow-sm
-{
-  min-width: 330px;
+.login-introduction .login-eyebrow {
+    color: #8bcff1;
 }
 
-/* Minimum card body width */
-.card-body {
-    min-width: 330px;
+.login-introduction h2 {
+    margin-bottom: 1.5rem;
+    font-size: clamp(2.25rem, 3.5vw, 3.75rem);
+    font-weight: 650;
+    letter-spacing: -.045em;
+    line-height: 1.12;
 }
 
-/* Mobile portrait: full-screen card */
-@media (orientation: portrait) {
-    body {
-        overflow: hidden;
+.login-introduction-content > p:not(.login-eyebrow) {
+    margin-bottom: 2.5rem;
+    color: #c2d3e5;
+    font-size: 1.0625rem;
+    line-height: 1.75;
+}
+
+.login-feature {
+    display: flex;
+    align-items: center;
+    gap: .875rem;
+    margin-top: 1rem;
+    color: #d6e6f6;
+    font-size: .9375rem;
+}
+
+.login-feature i {
+    width: 1.25rem;
+    color: #7bcaf1;
+}
+
+.login-introduction-footer {
+    margin: 0;
+    color: #a9bfd6;
+    font-size: .8125rem;
+}
+
+.login-form-panel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 3rem 2rem;
+}
+
+.login-form-container {
+    width: 100%;
+    max-width: 30rem;
+}
+
+.login-card {
+    border-radius: 1.25rem;
+    border: 1px solid #dde5ee;
+    background: #fff;
+    box-shadow: 0 .5rem 2rem #14273f08;
+}
+
+.login-card .card-body {
+    padding: clamp(1.5rem, 3.5vw, 2.5rem);
+}
+
+.brand-wrapper {
+    margin-bottom: 1.75rem;
+}
+
+.brand-wrapper h1 {
+    margin-bottom: .75rem;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -.035em;
+    line-height: 1.25;
+}
+
+.login-mobile-brand {
+    display: none;
+    margin-bottom: 1.75rem;
+}
+
+.login-mobile-brand img {
+    width: 11rem;
+    max-width: 100%;
+    height: auto;
+    object-fit: contain;
+}
+
+.login-application-name {
+    width: 100%;
+    margin-bottom: .25rem;
+    color: #425b75;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.login-scheme-name {
+    width: 100%;
+    margin-bottom: 0;
+    color: #596b80;
+    font-size: .875rem;
+}
+
+#schemeDescription:empty,
+#appDescription:empty {
+    display: none;
+}
+
+.login-card-header-message {
+    margin: 1.25rem 0 0;
+    color: #596b80;
+    font-size: .9375rem;
+    line-height: 1.6;
+    white-space: pre-line;
+}
+
+.login-card-header-message.is-error {
+    padding: .75rem 1rem;
+    border-left: 3px solid #b32c42;
+    border-radius: .4rem;
+    background: #fff1f3;
+    color: #a1263b;
+}
+
+.login-card .form-control {
+    min-height: 3rem;
+    padding: .75rem 1rem;
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.login-card .form-control::placeholder {
+    color: #6a7e93;
+}
+
+.login-card .btn {
+    min-height: 3rem;
+}
+
+.login-card .form-switch {
+    gap: .625rem;
+    padding-left: 0;
+    align-items: center;
+}
+
+.login-card .form-switch .form-check-input {
+    float: none;
+    flex-shrink: 0;
+    margin: 0 !important;
+    cursor: pointer;
+}
+
+.login-card .form-switch .form-check-label {
+    font-size: .875rem !important;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.login-card #otp,
+.login-card #changeOtpVerificationCode {
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .35em;
+}
+
+.login-footer {
+    padding-top: 1.5rem;
+    color: #596b80;
+    text-align: center;
+    font-size: .8125rem;
+}
+
+.login-footer p {
+    margin-bottom: .5rem;
+}
+
+.login-footer i {
+    margin-right: .25rem;
+}
+
+.login-footer a {
+    color: #425b75;
+}
+
+@media (max-width: 991.98px) {
+    .login-layout {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .mobile-fullscreen-card {
-        width: 100vw !important;
-        max-width: 100% !important;
-        padding: 0 !important;
+    .login-introduction {
+        display: none;
     }
 
-    .mobile-fullscreen-card .card {
-        border: none !important;
-        box-shadow: none !important;
-        border-radius: 0 !important;
-        height: 100vh;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
+    .login-mobile-brand {
+        display: block;
     }
 
-    .mobile-fullscreen-card .card-body {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        padding: 20px;
-        min-width: 300px !important;
+    .login-form-panel {
+        padding: 2rem 1rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .login-form-panel {
+        align-items: flex-start;
+        padding: 1.25rem .75rem;
     }
 
-    .mobile-fullscreen-card .brand-wrapper {
-        flex: 0 0 auto;
+    .login-card .card-body {
+        padding: 1.5rem;
     }
 
-    .mobile-fullscreen-card #screenContent {
-        flex: 1 0 auto;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
+    .brand-wrapper h1 {
+        font-size: 1.625rem;
     }
 }
