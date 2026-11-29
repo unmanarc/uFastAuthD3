@@ -62,6 +62,7 @@ std::optional<AccountDetails> IdentityManager_DB::Accounts_DB::getAccountDetails
     return details;
 }
 
+/** @brief List field definitions with the visibility and security attributes needed by the directory. */
 boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::json::value &dataTablesFilters)
 {
     boost::json::object result{
@@ -78,6 +79,7 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::js
         isOptionalField,
         isUnique,
         isLoginIdentifier,
+        jsonExtendedAttribs,
         orderPriority
     FROM accountDetailFields
     ORDER BY orderPriority ASC
@@ -85,14 +87,17 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::js
 
     {
         Abstract::INT32 orderPriority;
-        Abstract::STRING fieldName, fieldDescription, fieldType;
+        Abstract::STRING fieldName, fieldDescription, fieldType, jsonExtendedAttribsText;
         Abstract::BOOL isOptionalField, isUnique, isLoginIdentifier;
-        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect(sqlQueryStr, {}, {&fieldName, &fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &orderPriority});
+        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect(sqlQueryStr, {}, {&fieldName, &fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority});
 
         if (i && i->isSuccessful())
         {
             while (i->step())
             {
+                // Return the same optional attribute structure as the individual field endpoint.
+                boost::json::value extendedAttributes;
+                DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), extendedAttributes);
                 boost::json::object row{
                     {"fieldName",         fieldName.toJSON()},
                     {"fieldDescription",  fieldDescription.toJSON()},
@@ -100,6 +105,7 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::js
                     {"isOptionalField",   isOptionalField.getValue()},
                     {"isUnique",          isUnique.getValue()},
                     {"isLoginIdentifier", isLoginIdentifier.getValue()},
+                    {"extendedAttributes", extendedAttributes},
                     {"orderPriority",     orderPriority.getValue()},
                 };
 
