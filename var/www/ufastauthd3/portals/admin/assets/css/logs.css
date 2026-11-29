@@ -1,0 +1,33 @@
+/* Shared layout for session history, credential checks and security audit views. */
+.log-browser { display: grid; gap: 1rem; min-width: 0; }
+.log-toolbar, .log-filter-actions, .log-pagination { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.log-toolbar p, .log-pagination p { margin: 0; color: var(--bs-secondary-color); font-size: .875rem; }
+.log-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.log-stats article { padding: 1rem 1.25rem; }
+.log-stats span { color: var(--bs-secondary-color); font-size: .85rem; }
+.log-stats strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+.log-filters { padding: 1.25rem; gap: 1rem; }
+.log-filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.log-filter-grid label, .log-table-controls label { display: grid; gap: .35rem; font-size: .85rem; font-weight: 600; min-width: 0; }
+.log-filter-grid .log-search { grid-column: span 2; }
+.log-filter-grid [hidden] { display: none; }
+.log-table-controls { display: flex; gap: 1rem; flex-wrap: wrap; }
+.log-table-controls label { min-width: 8rem; }
+.log-table-wrap { border: 1px solid var(--bs-border-color); border-radius: .75rem; }
+.log-table-wrap table { min-width: 950px; font-size: .875rem; }
+.log-table-wrap th { white-space: nowrap; }
+.log-table-wrap td { max-width: 260px; overflow-wrap: anywhere; vertical-align: top; padding-top: 1rem; padding-bottom: 1rem; }
+.log-table-wrap small { display: block; color: var(--bs-secondary-color); }
+.log-table-wrap details { min-width: 150px; max-width: 360px; }
+.log-table-wrap summary { color: var(--bs-primary); cursor: pointer; }
+.log-table-wrap dl { margin: .75rem 0 0; }
+.log-table-wrap dt { color: var(--bs-secondary-color); font-size: .75rem; }
+.log-table-wrap dd { margin-bottom: .5rem; white-space: pre-wrap; }
+@media (max-width: 1100px) { .log-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 575px) {
+    .log-filter-grid, .log-stats { grid-template-columns: minmax(0, 1fr); }
+    .log-filter-grid .log-search { grid-column: auto; }
+    .log-stats article { flex-direction: row; justify-content: space-between; align-items: center; }
+    .log-stats strong { font-size: 1.3rem; }
+    .log-table-controls label { flex: 1; }
+}

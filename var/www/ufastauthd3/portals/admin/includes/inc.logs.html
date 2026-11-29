@@ -1,0 +1,48 @@
+<link rel="stylesheet" href="/assets/css/logs.css">
+<section id="admin-logs" class="log-browser" aria-labelledby="apptitle" aria-busy="true">
+    <div class="log-toolbar">
+        <p id="log-updated" role="status" aria-live="polite">Loading log records…</p>
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-primary btn-sm" id="log-refresh" type="button" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh</button>
+            <button class="btn btn-outline-secondary btn-sm" id="log-export" type="button" disabled><i class="fa-solid fa-download" aria-hidden="true"></i> Export page (JSON)</button>
+        </div>
+    </div>
+    <div class="log-stats" aria-label="Search summary">
+        <article class="card"><span>Matching records</span><strong id="log-matches">—</strong></article>
+        <article class="card"><span>Matching accounts</span><strong id="log-accounts">—</strong></article>
+        <article class="card"><span>Total records in this view</span><strong id="log-total">—</strong></article>
+    </div>
+    <form id="log-filters" class="card log-filters" aria-label="Log search filters">
+        <div class="log-filter-grid">
+            <label class="log-search" for="log-search">Search <input class="form-control" id="log-search" name="search" type="search" maxlength="256" placeholder="Account ID, application, IP, user agent or event text"></label>
+            <label for="log-account">Account ID <input class="form-control" id="log-account" name="accountUUID" maxlength="256" placeholder="Exact account ID"></label>
+            <label id="log-app-label" for="log-app">Application <input class="form-control" id="log-app" name="appName" maxlength="256" placeholder="Exact application name"></label>
+            <label for="log-ip">IP address <input class="form-control" id="log-ip" name="ip" maxlength="256" placeholder="Exact IPv4 or IPv6 address"></label>
+            <label for="log-status">Status <select class="form-select" id="log-status" name="status"></select></label>
+            <label for="log-category" id="log-category-label" hidden>Category <select class="form-select" id="log-category" name="category"><option value="all">All categories</option></select></label>
+            <label for="log-from">From <input class="form-control" id="log-from" type="datetime-local" name="from" min="1970-01-01T00:00" max="9999-12-31T23:59"></label>
+            <label for="log-to">To <input class="form-control" id="log-to" type="datetime-local" name="to" min="1970-01-01T00:00" max="9999-12-31T23:59"></label>
+        </div>
+        <div class="log-filter-actions">
+            <div class="d-flex flex-wrap gap-2"><button class="btn btn-primary" type="submit">Apply filters</button><button class="btn btn-outline-secondary" type="reset">Reset filters</button></div>
+            <div class="form-check form-switch"><input class="form-check-input" id="log-auto" type="checkbox" role="switch"><label class="form-check-label" for="log-auto">Refresh every 30 seconds</label></div>
+        </div>
+        <p class="text-muted small mb-0">Dates use your local time zone. Search matches literal text in account IDs, applications, IP addresses, user agents, actors, targets and event descriptions. Account and application filters match exact values.</p>
+    </form>
+    <p id="log-note" class="text-muted small"></p>
+    <div id="log-error" class="alert alert-danger" role="alert" hidden></div>
+    <noscript><p class="alert alert-warning">Enable JavaScript to search log records.</p></noscript>
+    <div class="log-table-controls">
+        <label for="log-sort">Sort by <select class="form-select" id="log-sort"><option value="occurredAt">Date</option><option value="accountUUID">Account ID</option><option value="appName">Application</option><option value="ip">IP address</option><option value="status">Status</option><option value="category">Category</option></select></label>
+        <label for="log-direction">Order <select class="form-select" id="log-direction"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>
+        <label for="log-length">Rows per page <select class="form-select" id="log-length"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+    </div>
+    <div class="table-responsive log-table-wrap">
+        <table class="table table-hover align-middle mb-0">
+            <caption id="log-caption" class="visually-hidden">Log records</caption>
+            <thead><tr><th scope="col">Date</th><th scope="col">Account</th><th scope="col">Application</th><th scope="col">Category</th><th scope="col">Status / action</th><th scope="col">IP address</th><th scope="col">Event details</th></tr></thead>
+            <tbody id="log-rows"><tr><td colspan="7">Loading log records…</td></tr></tbody>
+        </table>
+    </div>
+    <div class="log-pagination"><p id="log-page" role="status" aria-live="polite"></p><div class="d-flex gap-2"><button class="btn btn-outline-secondary btn-sm" id="log-previous" type="button" disabled>Previous</button><button class="btn btn-outline-secondary btn-sm" id="log-next" type="button" disabled>Next</button></div></div>
+</section>

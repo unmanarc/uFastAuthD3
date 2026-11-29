@@ -57,6 +57,9 @@ public:
     /** @brief Read aggregate administration metrics; nullopt indicates a storage failure. */
     virtual std::optional<boost::json::object> getAdminDashboard() = 0;
 
+    /** @brief Search bounded administration logs; filters must be validated by the caller. */
+    virtual std::optional<boost::json::object> searchAdminLogs(std::string_view view, const boost::json::value &filters) = 0;
+
     [[nodiscard]] bool isAccountActiveAndValidForApp(std::string_view accountUUID, std::string_view appName, AuthenticationResult &reason, bool checkValidAppAccount) const;
 
     class Accounts
