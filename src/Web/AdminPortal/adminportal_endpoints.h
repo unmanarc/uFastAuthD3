@@ -9,6 +9,8 @@
 #include "Web/AdminPortal/adminportal_endpoints_application_scopes.h"
 #include "Web/AdminPortal/adminportal_endpoints_applications.h"
 #include "Web/AdminPortal/adminportal_endpoints_authcontroller.h"
+#include "Web/AdminPortal/adminportal_endpoints_monitoring.h"
+#include "Web/AdminPortal/adminportal_endpoints_logs.h"
 
 #include <Mantids30/DataFormat/JSON/json.h>
 
@@ -22,7 +24,9 @@ class AdminPortal_Endpoints : private AdminPortal_Endpoints_Accounts,
                               private AdminPortal_Endpoints_ApplicationsScopes,
                               private AdminPortal_Endpoints_ApplicationRoles,
                               private AdminPortal_Endpoints_AuthController,
-                              private AdminPortal_Endpoints_ApplicationActivities
+                              private AdminPortal_Endpoints_ApplicationActivities,
+                              private AdminPortal_Endpoints_Monitoring,
+                              private AdminPortal_Endpoints_Logs
 {
 public:
     using Endpoints = Mantids30::Server::WebRESTFul::RESTful::Endpoints;
@@ -31,13 +35,10 @@ public:
     using ClientDetails = Mantids30::Server::WebRESTFul::Sessions::ClientDetails;
 
     /**
-    * @brief Adds the available login authentication methods as server functions.
-    * @param methods The Endpoints to which the authentication methods will be added.
+    * @brief Register each administration endpoint group.
+    * @param endpoints Registry receiving the administration endpoints.
     */
     static void addEndpoints(const std::shared_ptr<Endpoints> &endpoints);
-
-    /** @brief Return aggregate account, session, activity and security statistics. */
-    static APIReturn getDashboard(void *context, const RequestContext &request, ClientDetails &authClientDetails);
 
     // Helpers:
     static boost::json::array scopeListtoJSON(const std::set<ApplicationScope> &scopes);

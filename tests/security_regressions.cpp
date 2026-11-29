@@ -564,6 +564,13 @@ static void testPortalInitialization(Fixture &f)
     require(DataFormat::JSON::ASINT64(*account.responseJSON(), "maxAge", -1) == 0, "Expired lifetime became negative");
 }
 
+/** @brief Expose monitoring handlers for isolated error and lifecycle checks. */
+struct MonitoringEndpoints : AdminPortal_Endpoints_Monitoring
+{
+    using AdminPortal_Endpoints_Monitoring::getDashboard;
+    using AdminPortal_Endpoints_Monitoring::getResourceHistory;
+};
+
 /** @brief Verify aggregate counts, token lifetimes, review rules and authorization in isolation. */
 static void testAdminDashboard(Fixture &f)
 {
@@ -693,10 +700,188 @@ static void testAdminDashboard(Fixture &f)
     // A storage failure must be surfaced, never replaced by a healthy empty response.
     f.exec("ALTER TABLE iam.accountCredentials RENAME TO dashboard_hidden_credentials");
     require(!f.identity->getAdminDashboard(), "Dashboard hid a query failure");
-    require(AdminPortal_Endpoints::getDashboard(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_500_INTERNAL_SERVER_ERROR,
+    require(MonitoringEndpoints::getDashboard(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_500_INTERNAL_SERVER_ERROR,
             "Dashboard endpoint hid a query failure");
     f.exec("ROLLBACK TO dashboard_test");
     f.exec("RELEASE dashboard_test");
+}
+
+/** @brief Restrict process telemetry to configuration readers and validate history requests. */
+static void testResourceHistory(Fixture &f)
+{
+    auto endpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(endpoints);
+    HTTPv1_Base::Request http;
+    RequestContext request;
+    request.clientRequest = &http;
+    boost::json::value input = boost::json::object{{"resolution", "3s"}};
+    request.explicitInputJSON = &input;
+    request.inputJSON = &input;
+    APIReturn response;
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    require(endpoints->handleEndpoint(Method::GET, "getResourceHistory", request, {"CONFIG_READ"}, false, {}, &response)
+                == Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Resource history allowed anonymous access");
+    require(endpoints->handleEndpoint(Method::GET, "getResourceHistory", request, {"ACCOUNT_READ", "AUTH_READ", "APP_READ"}, false, authenticated, &response)
+                == Endpoints::HandleResult::INVALID_SCOPE, "Resource history allowed access without CONFIG_READ");
+    require(MonitoringEndpoints::getResourceHistory(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_503_SERVICE_UNAVAILABLE,
+            "An uninitialized resource sensor was presented as available");
+
+    Globals::resourceSensing.start(2, {{"3s", std::chrono::seconds(3)}, {"1m", std::chrono::seconds(60)},
+                                     {"60m", std::chrono::seconds(3600)}}, "uFastAuthD3");
+    // Wait only for the immediate OS sample; this does not depend on CPU load or rate values.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (Globals::resourceSensing.history("60m").at("latest").is_null() && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    for (const auto resolution : {"3s", "1m", "60m"})
+    {
+        input = boost::json::object{{"resolution", resolution}};
+        require(endpoints->handleEndpoint(Method::GET, "getResourceHistory", request, {"CONFIG_READ"}, false, authenticated, &response)
+                    == Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized resource history failed");
+        const auto &history = response.responseJSON()->as_object();
+        require(history.at("resolution").as_string() == resolution && history.at("capacity").as_uint64() == 2,
+                "Resource endpoint returned incorrect history metadata");
+        require(history.at("running").as_bool() && history.at("samples").as_array().size() == 1,
+                "Resource endpoint did not return the immediate sample");
+        require(history.at("latest").as_object().at("processId").is_number(), "Resource endpoint omitted native process measurements");
+        require(history.at("latest").as_object().at("processCpuPercent").is_null(), "First resource sample fabricated a CPU rate");
+    }
+    for (const auto &invalid : {boost::json::value(nullptr), boost::json::value(3), boost::json::value("5s"), boost::json::value("")})
+    {
+        input = boost::json::object{{"resolution", invalid}};
+        require(MonitoringEndpoints::getResourceHistory(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
+                "Resource endpoint accepted an unsupported resolution");
+    }
+    input = boost::json::object{};
+    require(MonitoringEndpoints::getResourceHistory(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
+            "Resource endpoint accepted a missing resolution");
+    Globals::resourceSensing.stop();
+    input = boost::json::object{{"resolution", "3s"}};
+    response = MonitoringEndpoints::getResourceHistory(nullptr, request, f.client);
+    require(!response.hasError() && !response.responseJSON()->as_object().at("running").as_bool(), "Stopped resource sensor was shown as running");
+}
+
+/** @brief Verify global log filtering, retained history, page bounds and authorization. */
+static void testAdminLogs(Fixture &f)
+{
+    f.exec("SAVEPOINT admin_logs_test");
+    f.exec("DELETE FROM logs.applicationAccess_accountSessions");
+    f.exec("DELETE FROM logs.authEvents_accountCredentialValidation");
+    auto client = f.client;
+    client.ipAddress = "2001:db8::10";
+    client.userAgent = "log_%\\literal<script>";
+    const time_t now = time(nullptr);
+    for (const auto id : {"active", "idle", "expired", "closed", "deleted-account", "deleted-app"})
+    {
+        f.identity->authController->insertApplicationAccountAccessAuthLog(
+            std::string_view(id) == "deleted-account" ? "deleted" : "user-uuid",
+            std::string_view(id) == "deleted-app" ? "deleted" : "A", 1, client, id, "private-access-id", now + 3600, now + 7200);
+    }
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET accessTokenExpiration='2000-01-01 00:00:00' WHERE refresherTokenId='idle'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET refreshTokenExpiration='2000-01-01 00:00:00' WHERE refresherTokenId='expired'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=4 WHERE refresherTokenId='closed'");
+    const auto current = f.identity->searchAdminLogs("current", boost::json::object{});
+    require(current && DataFormat::JSON::ASUINT64(*current, "recordsTotal", 0) == 2 &&
+                DataFormat::JSON::ASUINT64(*current, "accountsCount", 0) == 1, "Current log view counted expired or deleted entities");
+    const auto history = f.identity->searchAdminLogs("history", boost::json::object{{"length", 1}, {"start", 1}});
+    require(history && DataFormat::JSON::ASUINT64(*history, "recordsTotal", 0) == 6 && history->at("data").as_array().size() == 1,
+            "Login history lost deleted entities or ignored pagination");
+    require(boost::json::serialize(*history).find("private-access-id") == std::string::npos &&
+                boost::json::serialize(*history).find("refresherTokenId") == std::string::npos, "Log search exposed token identifiers");
+    const auto idle = f.identity->searchAdminLogs("history", boost::json::object{{"status", "idle"}, {"ip", client.ipAddress}});
+    require(idle && DataFormat::JSON::ASUINT64(*idle, "recordsFiltered", 0) == 1 &&
+                idle->at("data").as_array().front().as_object().at("endedAt").as_string().empty(), "Idle filter or nullable session details failed");
+    for (const auto search : {"%", "_", "\\literal", "<script>"})
+    {
+        const auto found = f.identity->searchAdminLogs("history", boost::json::object{{"search", search}});
+        require(found && DataFormat::JSON::ASUINT64(*found, "recordsFiltered", 0) == 6, "Literal search failed");
+    }
+    for (const auto filters : {boost::json::object{{"search", "' OR 1=1 --"}}, boost::json::object{{"search", "%%"}},
+                               boost::json::object{{"accountUUID", "deleted"}, {"appName", "missing"}},
+                               boost::json::object{{"to", 1}}})
+    {
+        const auto none = f.identity->searchAdminLogs("history", filters);
+        require(none && DataFormat::JSON::ASUINT64(*none, "recordsFiltered", 99) == 0, "Search broadened a literal or date filter");
+    }
+    for (const auto code : {0, 100, 113, 106})
+    {
+        f.identity->authController->insertAccountAuthCredentialSlotLog("user-uuid", 1, client, code);
+    }
+    for (const auto state : {"success", "expired_credential", "change_required", "failed"})
+    {
+        const auto checks = f.identity->searchAdminLogs("authentication", boost::json::object{{"status", state}});
+        require(checks && DataFormat::JSON::ASUINT64(*checks, "recordsFiltered", 0) == 1, "Credential checks misclassified a warning or failure");
+    }
+
+    // Exercise every audit source with one unique marker, including actor and target metadata.
+    const auto action = SecurityEventAction::UPDATE;
+    const std::string marker = "audit-log-regression";
+    f.identity->logSecurityEventOnAccounts("user-uuid", action, marker, "actor", client);
+    f.identity->logSecurityEventOnAccountCredentials("user-uuid", 1, action, marker, "actor", client);
+    f.identity->logSecurityEventOnAuthenticationSlots(1, action, marker, "actor", client);
+    f.identity->logSecurityEventOnAuthenticationSchemes(1, action, marker, "actor", client);
+    f.identity->logSecurityEventOnAccountDetailFields("USERNAME", action, marker, "actor", client);
+    f.identity->logSecurityEventOnApplications("A", action, marker, "actor", client);
+    f.identity->logSecurityEventOnApplicationRoles("A", "role", "user-uuid", action, marker, "actor", client);
+    f.identity->logSecurityEventApplicationScopes("A", "scope", "user-uuid", action, marker, "actor", client);
+    f.identity->logSecurityEventOnApplicationActivities("A", "LOGIN", 1, action, marker, "actor", client);
+    const auto audit = f.identity->searchAdminLogs("audit", boost::json::object{{"search", marker}, {"status", "UPDATE"}});
+    require(audit && DataFormat::JSON::ASUINT64(*audit, "recordsFiltered", 0) == 9, "Audit omitted an event category");
+    const auto category = f.identity->searchAdminLogs("audit", boost::json::object{{"search", marker}, {"category", "roles"}, {"appName", "A"}});
+    require(category && category->at("data").as_array().size() == 1 &&
+                category->at("data").as_array().front().as_object().at("actor") == "actor", "Audit category or actor metadata failed");
+
+    auto endpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(endpoints);
+    HTTPv1_Base::Request http;
+    RequestContext request;
+    request.clientRequest = &http;
+    boost::json::value input = boost::json::object{};
+    request.explicitInputJSON = &input;
+    APIReturn response;
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    for (const std::string endpoint : {"searchLoggedInUsers", "searchLoginHistory", "searchAuthenticationEvents", "searchSecurityAudit"})
+    {
+        std::set<std::string> scopes{"ACCOUNT_READ", "AUTH_READ"};
+        if (endpoint != "searchAuthenticationEvents")
+        {
+            scopes.insert("APP_READ");
+        }
+        if (endpoint == "searchSecurityAudit")
+        {
+            scopes.insert("CONFIG_READ");
+        }
+        input = boost::json::object{};
+        require(endpoints->handleEndpoint(Method::GET, endpoint, request, scopes, false, {}, &response) ==
+                    Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Log endpoint allowed anonymous access");
+        for (const auto &scope : scopes)
+        {
+            auto incomplete = scopes;
+            incomplete.erase(scope);
+            require(endpoints->handleEndpoint(Method::GET, endpoint, request, incomplete, false, authenticated, &response) ==
+                        Endpoints::HandleResult::INVALID_SCOPE, "Log endpoint omitted a required read scope");
+        }
+        require(endpoints->handleEndpoint(Method::GET, endpoint, request, scopes, false, authenticated, &response) ==
+                    Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized log read failed");
+        for (const boost::json::value invalid : {boost::json::value(nullptr), boost::json::value(boost::json::object{{"length", 101}}),
+             boost::json::value(boost::json::object{{"length", -1}}), boost::json::value(boost::json::object{{"start", 1.5}}),
+             boost::json::value(boost::json::object{{"sort", "occurredAt;DELETE"}}), boost::json::value(boost::json::object{{"direction", "sideways"}}),
+             boost::json::value(boost::json::object{{"search", 42}}), boost::json::value(boost::json::object{{"status", "bogus"}}),
+             boost::json::value(boost::json::object{{"from", 2}, {"to", 1}}), boost::json::value(boost::json::object{{"category", "bogus"}})})
+        {
+            input = invalid;
+            require(endpoints->handleEndpoint(Method::GET, endpoint, request, scopes, false, authenticated, &response) ==
+                        Endpoints::HandleResult::SUCCESS && response.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
+                    "Log endpoint accepted malformed filters");
+        }
+    }
+    f.exec("ALTER TABLE logs.applicationAccess_accountSessions RENAME TO hidden_log_sessions");
+    require(!f.identity->searchAdminLogs("history", boost::json::object{}), "Log search hid a storage failure");
+    f.exec("ROLLBACK TO admin_logs_test");
+    f.exec("RELEASE admin_logs_test");
 }
 
 /** @brief Run all regressions without opening sockets or accessing service databases. */
@@ -706,7 +891,9 @@ int main()
     {
         // Keep the fixture and its background service dependencies alive until process exit.
         auto *fixture = new Fixture();
+        testResourceHistory(*fixture);
         testAdminDashboard(*fixture);
+        testAdminLogs(*fixture);
         testPortalInitialization(*fixture);
         testAccountsAndAuthentication(*fixture);
         testEmbeddedLogin(*fixture);

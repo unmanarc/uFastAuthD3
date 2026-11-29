@@ -1,10 +1,25 @@
-<!-- Add future features to their owning section; keep operational work separate from configuration. -->
+<!-- Keep monitoring, identity administration and configuration in their owning sections. -->
+<li class="sidebar-group" data-navigation-section="Monitoring">
+    <h2 class="sidebar-label" id="navigation-monitoring">Monitoring</h2>
+    <ul class="nav flex-column gap-1" aria-labelledby="navigation-monitoring">
+        <li class="nav-item"><a class="nav-link" id="mainview-dashboard-link" href="/"><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Dashboard</span></a></li>
+        <li class="nav-item"><a class="nav-link" id="mainview-performance-link" href="/performance"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i><span>Performance</span></a></li>
+    </ul>
+</li>
 <li class="sidebar-group" data-navigation-section="Administration">
     <h2 class="sidebar-label" id="navigation-administration">Administration</h2>
     <ul class="nav flex-column gap-1" aria-labelledby="navigation-administration">
-        <li class="nav-item"><a class="nav-link" id="mainview-dashboard-link" href="/"><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Dashboard</span></a></li>
         <li class="nav-item"><a class="nav-link" id="mainview-accounts-directory-link" href="/accounts"><i class="fa-solid fa-users" aria-hidden="true"></i><span>Accounts</span></a></li>
         <li class="nav-item"><a class="nav-link" id="mainview-application-directory-link" href="/applications"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>Applications</span></a></li>
+    </ul>
+</li>
+<li class="sidebar-group" data-navigation-section="Logs">
+    <h2 class="sidebar-label" id="navigation-logs">Logs</h2>
+    <ul class="nav flex-column gap-1" aria-labelledby="navigation-logs">
+        <li class="nav-item"><a class="nav-link" id="mainview-logged-in-users-link" href="/logged-in-users"><i class="fa-solid fa-users" aria-hidden="true"></i><span>Currently logged-in users</span></a></li>
+        <li class="nav-item"><a class="nav-link" id="mainview-login-history-link" href="/login-history"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Login history</span></a></li>
+        <li class="nav-item"><a class="nav-link" id="mainview-authentication-events-link" href="/authentication-events"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i><span>Authentication events</span></a></li>
+        <li class="nav-item"><a class="nav-link" id="mainview-security-audit-link" href="/security-audit"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Security audit</span></a></li>
     </ul>
 </li>
 <li class="sidebar-group" data-navigation-section="Settings">

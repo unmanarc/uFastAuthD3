@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import os
+import time
 from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
@@ -33,8 +34,63 @@ def expand_template(path, portal):
     return source.replace('{{#print_htmlescaped[$software.version]!}}', '3.0')
 
 
+def admin_log_response(endpoint, arguments):
+    """Model global log paging and literal filters using hostile stored event text."""
+    current = endpoint == 'searchLoggedInUsers'
+    audit = endpoint == 'searchSecurityAudit'
+    authentication = endpoint == 'searchAuthenticationEvents'
+    states = (['UPDATE', 'CREATE'] if audit else ['success', 'failed', 'change_required', 'expired_credential']
+              if authentication else ['active', 'idle', 'closed', 'expired'])
+    rows = [{'eventId': str(index), 'occurredAt': '2026-11-28 12:00:00',
+             'accountUUID': f'account-{index % 3}', 'displayName': ['Alex Morgan', 'Jordan Lee', 'Sam Rivera'][index % 3],
+             'appName': '' if authentication else ['Workspace', 'Analytics'][index % 2],
+             'ip': '2001:db8::10', 'userAgent': '<img src=x onerror=window.logXSS=true> log_%',
+             'tlsCN': '', 'status': states[index % len(states)],
+             'category': ['accounts', 'roles'][index % 2] if audit else 'authentication' if authentication else 'sessions',
+             'description': 'Changed permissions' if audit else 'Authenticated' if authentication else '',
+             'actor': 'actor-uuid' if audit else '', 'target': '1',
+             'accessExpiresAt': '2026-11-29 12:00:00', 'refreshExpiresAt': '2026-11-30 12:00:00',
+             'endedAt': '' if index % 4 < 2 else '2026-11-28 13:00:00',
+             'code': '1' if audit else '0' if authentication else '' if index % 4 < 2 else '4'}
+            for index in range(56)]
+    if current:
+        rows = [row for row in rows if row['status'] in ('active', 'idle')]
+    total = len(rows)
+    status = arguments.get('status', 'all')
+    allowed = {'open': ('active', 'idle'), 'ended': ('closed', 'expired')}.get(status, (status,))
+    query = arguments.get('search', '').lower()
+    rows = [row for row in rows if (status == 'all' or row['status'] in allowed)
+            and all(not arguments.get(key) or arguments[key] == 'all' or row[key] == arguments[key]
+                    for key in ('accountUUID', 'appName', 'ip', 'category'))
+            and query in ' '.join(str(row[key]) for key in ('accountUUID', 'appName', 'ip', 'userAgent', 'actor', 'target', 'description')).lower()]
+    rows.sort(key=lambda row: row.get(arguments.get('sort', 'occurredAt'), ''),
+              reverse=arguments.get('direction', 'desc') == 'desc')
+    start, length = arguments.get('start', 0), arguments.get('length', 25)
+    return {'data': rows[start:start + length], 'recordsTotal': total, 'recordsFiltered': len(rows),
+            'accountsCount': len({row['accountUUID'] for row in rows}), 'generatedAt': int(time.time()),
+            'start': start, 'length': length}
+
+
 def api_response(endpoint, arguments):
     """Return representative read-only data without depending on a running daemon."""
+    if endpoint in ('searchLoggedInUsers', 'searchLoginHistory', 'searchAuthenticationEvents', 'searchSecurityAudit'):
+        return admin_log_response(endpoint, arguments)
+    if endpoint == 'getResourceHistory':
+        resolution = arguments.get('resolution', '3s')
+        interval = {'3s': 3, '1m': 60, '60m': 3600}[resolution]
+        now = int(time.time() * 1000)
+        samples = [{'timestamp': now - (3 - index) * interval * 1000, 'processId': 1234,
+                    'processUptimeSeconds': 300, 'systemUptimeSeconds': 86400,
+                    'processCpuPercent': value, 'systemCpuPercent': 24,
+                    'residentMemoryBytes': None if value is None else 33554432,
+                    'peakResidentMemoryBytes': 41943040, 'virtualMemoryBytes': 134217728,
+                    'logicalProcessorCount': 8, 'threadCount': 12, 'handleCount': 34,
+                    'systemMemory': {'totalBytes': 8589934592, 'usedPercent': 42},
+                    'processIO': {'readBytesPerSecond': 2048, 'writeBytesPerSecond': 1024,
+                                  'storageReadBytesPerSecond': None, 'storageWriteBytesPerSecond': 0}}
+                   for index, value in enumerate([0, None, 6, 9])]
+        return {'component': 'uFastAuthD3', 'resolution': resolution, 'intervalSeconds': interval,
+                'capacity': 300, 'running': True, 'latest': samples[-1], 'samples': samples}
     if endpoint == 'getDashboard':
         return {
             'generatedAt': 1795973400,
@@ -431,7 +487,7 @@ def check_portal(browser, portal_name, screenshots):
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
     page.on('dialog', lambda dialog: (state['errors'].append(dialog.message), dialog.dismiss()))
-    pages = ['index', 'accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
+    pages = ['index', 'performance', 'logged-in-users', 'login-history', 'authentication-events', 'security-audit', 'accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
     for name in pages:
         page.goto('http://portal.test/' + name)
         page.wait_for_load_state('networkidle')
@@ -439,9 +495,13 @@ def check_portal(browser, portal_name, screenshots):
         expected_active_links = 0 if portal_name == 'admin' and name == 'settings' else 1
         assert page.locator('#menux [aria-current="page"]').count() == expected_active_links, f'{name}: incorrect active navigation'
         if portal_name == 'admin':
-            expected_section = 'Administration' if name in ('index', 'accounts', 'applications') else 'Settings'
+            expected_section = ('Monitoring' if name in ('index', 'performance') else
+                                'Administration' if name in ('accounts', 'applications') else
+                                'Logs' if name in ('logged-in-users', 'login-history', 'authentication-events', 'security-audit') else 'Settings')
             assert page.locator('.page-eyebrow').text_content().strip() == expected_section, f'{name}: incorrect navigation section'
-            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Dashboard', 'Accounts', 'Applications']
+            assert page.locator('[data-navigation-section="Monitoring"] a').all_text_contents() == ['Dashboard', 'Performance']
+            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Accounts', 'Applications']
+            assert page.locator('[data-navigation-section]').evaluate_all('(groups) => groups.map(group => group.dataset.navigationSection)') == ['Monitoring', 'Administration', 'Logs', 'Settings']
             settings_links = page.locator('[data-navigation-section="Settings"] a')
             assert '/account-fields' in settings_links.evaluate_all('(links) => links.map(link => link.getAttribute("href"))')
             if name == 'account-fields':
@@ -708,6 +768,89 @@ def check_admin_dashboard(browser, screenshots):
     print('PASS: admin dashboard statistics, security priorities, mobile layout, refresh, empty and error states')
 
 
+def check_performance(browser, screenshots):
+    """Check actual resource charts, missing values, resolution races, errors and mobile layout."""
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
+    state = install_routes(context, 'admin')
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    page.goto('http://portal.test/performance')
+    page.wait_for_function('document.querySelector("#resource-status-daemon").textContent === "Sensing"')
+    assert page.locator('h1').inner_text() == 'Performance'
+    assert page.locator('#mainview-performance-link').get_attribute('aria-current') == 'page'
+    assert page.locator('.resource-chart').count() == 8
+    assert '9 %' in page.locator('#resource-readout-cpu').inner_text()
+    assert '32 MiB' in page.locator('#resource-readout-memory').inner_text()
+    assert '42 %' in page.locator('#resource-readout-systemmemory').inner_text()
+    path = page.locator('#resource-chart-cpu path').get_attribute('d')
+    assert path.count('M') == 2 and path.count('L') == 1, 'Missing CPU samples were bridged'
+    assert page.locator('#resource-chart-io path[stroke-dasharray="6 4"]').count() == 1
+    assert page.locator('#resource-chart-storage path').first.get_attribute('d') == '', 'Unavailable I/O was fabricated'
+    chart = page.locator('#resource-chart-cpu')
+    chart.focus()
+    chart.press('Home')
+    assert '0 %' in page.locator('#resource-readout-cpu').inner_text(), 'Zero CPU was treated as unavailable'
+    chart.press('ArrowRight')
+    assert 'Unavailable' in page.locator('#resource-readout-cpu').inner_text()
+    chart.press('End')
+    assert '9 %' in page.locator('#resource-readout-cpu').inner_text()
+    for resolution in ('1m', '60m', '3s'):
+        with page.expect_response('**/api/v1/getResourceHistory*'):
+            page.locator('#resource-resolution').select_option(resolution)
+        page.wait_for_function('document.querySelector("#resource-status-daemon").textContent === "Sensing"')
+        assert '4 / 300 samples' in page.locator('#resource-samples-daemon').inner_text()
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'admin-performance-desktop.png'), full_page=True)
+    for width in (1024, 390, 320):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert_fits(page, f'Performance {width}px')
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'admin-performance-mobile.png'), full_page=True)
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    state['fail_next'].add('getResourceHistory')
+    page.locator('#resource-refresh').click()
+    page.locator('#resource-error').wait_for(state='visible')
+    assert 'resource-stale' in page.locator('#resource-dashboard').get_attribute('class')
+    page.locator('#resource-refresh').click()
+    page.locator('#resource-error').wait_for(state='hidden')
+    assert 'resource-stale' not in page.locator('#resource-dashboard').get_attribute('class')
+    # Empty startup histories must clear charts while preserving unavailable counters.
+    empty = api_response('getResourceHistory', {})
+    empty.update(latest=None, samples=[])
+    state['responses']['getResourceHistory'] = empty
+    page.locator('#resource-refresh').click()
+    page.wait_for_function('document.querySelector("#resource-status-daemon").textContent === "Starting sensor"')
+    assert page.locator('#resource-chart-cpu path').get_attribute('d') == ''
+    assert 'Unavailable' in page.locator('#resource-readout-cpu').inner_text()
+    state['responses']['getResourceHistory'] = {}
+    page.locator('#resource-refresh').click()
+    page.locator('#resource-error').wait_for(state='visible')
+    del state['responses']['getResourceHistory']
+    # Keep a request pending while the user changes resolution; its response must be discarded.
+    pending = []
+    page.route('**/api/v1/getResourceHistory*', lambda route: pending.append(route))
+    page.locator('#resource-refresh').click()
+    page.wait_for_timeout(100)
+    page.locator('#resource-resolution').select_option('1m')
+    assert page.locator('#resource-chart-cpu path').get_attribute('d') == ''
+    pending[0].fulfill(json=api_response('getResourceHistory', {}))
+    page.wait_for_timeout(100)
+    assert len(pending) == 2
+    assert page.locator('#resource-status-daemon').inner_text() == 'Unavailable'
+    pending[1].fulfill(json=api_response('getResourceHistory', {'resolution': '1m'}))
+    page.wait_for_function('document.querySelector("#resource-status-daemon").textContent === "Sensing"')
+    page.unroute('**/api/v1/getResourceHistory*')
+    page.route('**/api/v1/getResourceHistory*', lambda route: route.fulfill(status=403, json={'message': 'Forbidden'}))
+    page.locator('#resource-refresh').click()
+    page.locator('#resource-error').wait_for(state='visible')
+    assert 'CONFIG_READ' in page.locator('#resource-error').inner_text()
+    assert page.locator('#resource-refresh').is_disabled()
+    assert not state['errors'], state['errors']
+    assert not state['writes'], 'Performance screen issued a write'
+    context.close()
+    print('PASS: performance charts, missing samples, keyboard inspection, resolutions, mobile layout and errors')
+
+
 def check_session_initialization(browser):
     """Check asynchronous session data, immediate renewal, logout and token-free renewal pages."""
     context = browser.new_context()
@@ -749,6 +892,84 @@ def check_session_initialization(browser):
     print('PASS: delayed session initialization, refresh scheduling, logout and token-free renewal')
 
 
+def check_admin_logs(browser, screenshots):
+    """Exercise global log search, pagination, safe details, export, filters and recovery."""
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
+    state = install_routes(context, 'admin')
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    for route, endpoint in [('logged-in-users', 'searchLoggedInUsers'), ('login-history', 'searchLoginHistory'),
+                            ('authentication-events', 'searchAuthenticationEvents'), ('security-audit', 'searchSecurityAudit')]:
+        page.goto('http://portal.test/' + route)
+        page.wait_for_function('document.querySelector("#admin-logs").getAttribute("aria-busy") === "false"')
+        assert page.locator('#log-rows tr').count() == 25, route
+        assert page.locator('#log-error').is_hidden(), route
+        assert_fits(page, route)
+        page.locator('#log-next').click()
+        page.wait_for_function('document.querySelector("#log-previous").disabled === false')
+        assert state['searches'][-1]['start'] == 25
+        page.locator('#log-search').fill('log_%')
+        page.get_by_role('button', name='Apply filters', exact=True).click()
+        page.wait_for_function('document.querySelector("#admin-logs").getAttribute("aria-busy") === "false"')
+        assert state['searches'][-1]['start'] == 0 and state['searches'][-1]['search'] == 'log_%'
+        page.locator('#log-rows summary').first.click()
+        assert '<img' in page.locator('#log-rows details').first.inner_text()
+        assert page.locator('#log-rows img').count() == 0
+        assert page.evaluate('window.logXSS === undefined')
+        with page.expect_download() as download_info:
+            page.locator('#log-export').click()
+        exported = json.loads(Path(download_info.value.path()).read_text())
+        assert len(exported['data']) == 25 and exported['filters']['search'] == 'log_%'
+        assert exported['filters']['start'] == 0
+        if route == 'authentication-events':
+            assert page.locator('#log-app-label').is_hidden()
+            page.locator('#log-status').select_option('failed')
+        elif route == 'security-audit':
+            page.locator('#log-category').select_option('roles')
+            page.locator('#log-status').select_option('CREATE')
+        else:
+            page.locator('#log-status').select_option('idle')
+        page.get_by_role('button', name='Apply filters', exact=True).click()
+        page.wait_for_function('document.querySelector("#admin-logs").getAttribute("aria-busy") === "false"')
+        assert page.locator('#log-rows tr').count() == (25 if route == 'security-audit' else 14)
+        if route == 'security-audit':
+            assert state['searches'][-1]['category'] == 'roles'
+        page.locator('#log-search').fill('no-match-for-this-query')
+        page.get_by_role('button', name='Apply filters', exact=True).click()
+        page.get_by_text('No log records match these filters.', exact=True).wait_for()
+        assert page.locator('#log-export').is_disabled()
+        page.get_by_role('button', name='Reset filters', exact=True).click()
+        page.wait_for_function('document.querySelector("#log-rows").children.length === 25')
+        page.locator('#log-from').fill('2026-11-28T13:00')
+        page.locator('#log-to').fill('2026-11-28T12:00')
+        before = len(state['searches'])
+        page.get_by_role('button', name='Apply filters', exact=True).click()
+        assert len(state['searches']) == before
+        assert not page.locator('#log-to').evaluate('(input) => input.checkValidity()')
+        page.locator('#log-to').fill('2026-11-29T12:00')
+        page.get_by_role('button', name='Apply filters', exact=True).click()
+        page.wait_for_function('document.querySelector("#admin-logs").getAttribute("aria-busy") === "false"')
+        assert isinstance(state['searches'][-1]['from'], int)
+        assert state['searches'][-1]['from'] <= state['searches'][-1]['to']
+        state['fail_next'].add(endpoint)
+        page.locator('#log-refresh').click()
+        page.locator('#log-error').wait_for()
+        assert page.locator('#log-export').is_disabled()
+        page.locator('#log-refresh').click()
+        page.wait_for_function('document.querySelector("#log-error").hidden')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        assert_fits(page, route + ' mobile')
+        if screenshots:
+            page.screenshot(path=str(screenshots / f'admin-{route}-mobile.png'), full_page=True)
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        if screenshots:
+            page.screenshot(path=str(screenshots / f'admin-{route}-desktop.png'), full_page=True)
+    assert not state['writes'], 'Log browsing issued a mutation'
+    assert not state['errors'], state['errors']
+    context.close()
+    print('PASS: admin log views, literal filters, paging, details, JSON export, dates, mobile layout and errors')
+
+
 def main():
     """Run actual Bootstrap, jQuery and DataTables against all portal templates."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -766,6 +987,8 @@ def main():
         try:
             check_portal(browser, 'admin', args.screenshots)
             check_admin_dashboard(browser, args.screenshots)
+            check_performance(browser, args.screenshots)
+            check_admin_logs(browser, args.screenshots)
             check_portal(browser, 'user', args.screenshots)
             check_login(browser, args.screenshots)
             check_session_initialization(browser)
