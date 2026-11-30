@@ -39,6 +39,13 @@ private:
     static APIReturn logout(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn changeCredential(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn getApplicationLoginPublicData(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Issue a bounded proof-of-work challenge when self-registration is enabled. */
+    static APIReturn getRegistrationChallenge(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Exchange a valid, single-use solution for a registration-only JWT. */
+    static APIReturn solveRegistrationChallenge(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Return fields and required credentials after challenge verification. */
+    static APIReturn getRegistrationData(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Enforce the attempt delay and atomically create a self-registered account. */
     static APIReturn registerAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn callback(void *context, const RequestContext &request, ClientDetails &authClientDetails);
 

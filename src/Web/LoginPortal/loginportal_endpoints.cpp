@@ -36,7 +36,10 @@ void LoginPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpo
     endpoints->addEndpoint(HTTP::Method::POST, "logout", SecurityRequirements::NONE, {}, nullptr, &logout);
 
     // Account registration:
-    //endpoints->addEndpoint(HTTP::Method::POST, "registerAccount", nullptr, SecurityRequirements::NONE, {}, nullptr, &registerAccount);
+    endpoints->addEndpoint(HTTP::Method::POST, "getRegistrationChallenge", SecurityRequirements::NONE, {}, nullptr, &getRegistrationChallenge);
+    endpoints->addEndpoint(HTTP::Method::POST, "solveRegistrationChallenge", SecurityRequirements::NONE, {}, nullptr, &solveRegistrationChallenge);
+    endpoints->addEndpoint(HTTP::Method::GET, "getRegistrationData", SecurityRequirements::NONE, {}, nullptr, &getRegistrationData);
+    endpoints->addEndpoint(HTTP::Method::POST, "registerAccount", SecurityRequirements::NONE, {}, nullptr, &registerAccount);
 
     // When requested by an external webste, no CSRF challenge could be sent by an external website... So your access token will be used to authenticate the refreshal...
     // In this premise, the refresher cookie is not know by your website (so if your website leaks the data),
@@ -95,6 +98,7 @@ LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::getApplicationLoginPubli
     };
 
     result["app"] = std::move(app);
+    result["registrationEnabled"] = Globals::pConfig.get<bool>("LoginPortal.Registration.AllowSelfRegistration", false);
 
     return boost::json::value(std::move(result));
 }
