@@ -618,6 +618,51 @@ static void testAccountFieldDirectory(Fixture &f)
     require(plain != rows.end() && plain->as_object().at("extendedAttributes").is_null(), "Directory reused another field's attributes");
 }
 
+/** @brief Seed distinct built-in portal icons and preserve custom icons and logos on restart. */
+static void testDefaultIAMIcons(Fixture &f)
+{
+    const std::string custom = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=";
+    require(ApplicationBranding::defaultIcon(IAM_USRPORTAL_APPNAME) != ApplicationBranding::defaultIcon(IAM_ADMPORTAL_APPNAME),
+            "Built-in portals share the same icon");
+    require(ApplicationBranding::defaultIcon(IAM_LOGINPORTAL_APPNAME) != ApplicationBranding::defaultIcon(IAM_USRPORTAL_APPNAME) &&
+                ApplicationBranding::defaultIcon(IAM_LOGINPORTAL_APPNAME) != ApplicationBranding::defaultIcon(IAM_ADMPORTAL_APPNAME),
+            "Login portal shares another portal's icon");
+    require(!ApplicationBranding::defaultIcon("A"),
+            "Default icon assigned to an unrelated application");
+    for (const std::string name : {IAM_USRPORTAL_APPNAME, IAM_ADMPORTAL_APPNAME, IAM_LOGINPORTAL_APPNAME})
+    {
+        const bool previouslyExisted = f.identity->applications->doesApplicationExist(name);
+        bool existed = true;
+        require(f.identity->initializeApplicationWithScheme(name, "IAM portal", "https://portal.test", 1, &existed) &&
+                    existed == previouslyExisted, "Initialize built-in portal with default icon");
+        const auto expected = ApplicationBranding::defaultIcon(name);
+        require(expected.has_value(), "Built-in portal has no default icon");
+        auto branding = f.identity->applications->getApplicationBranding(name);
+        require(branding && branding->icon == expected && branding->toJSON().at("logo").is_null(),
+                "New portal lost its default icon");
+        ApplicationBranding validated;
+        require(!validated.fromJSON(branding->toJSON()), "Built-in icon is not valid application branding");
+
+        // Simulate an existing installation with a logo but no icon.
+        ApplicationBranding patch;
+        patch.icon = "";
+        patch.logo = custom;
+        require(f.identity->applications->updateApplicationBranding(f.client, "user-uuid", name, patch), "Prepare missing icon");
+        require(f.identity->initializeApplicationWithScheme(name, "IAM portal", "https://portal.test", 1, &existed) && existed,
+                "Backfill existing portal icon");
+        branding = f.identity->applications->getApplicationBranding(name);
+        require(branding && branding->icon == expected && branding->logo == custom, "Icon backfill changed the logo");
+
+        patch.icon = custom;
+        patch.logo.reset();
+        require(f.identity->applications->updateApplicationBranding(f.client, "user-uuid", name, patch), "Set custom portal icon");
+        require(f.identity->initializeApplicationWithScheme(name, "IAM portal", "https://portal.test", 1, &existed),
+                "Reinitialize customized portal");
+        branding = f.identity->applications->getApplicationBranding(name);
+        require(branding && branding->icon == custom && branding->logo == custom, "Restart overwrote custom branding");
+    }
+}
+
 /** @brief Preserve the browser's JSON login query and remaining session lifetime. */
 static void testPortalInitialization(Fixture &f)
 {
@@ -1114,6 +1159,7 @@ int main()
         testApplicationBranding(*fixture);
         testAccountFieldDirectory(*fixture);
         testAccountImages(*fixture);
+        testDefaultIAMIcons(*fixture);
         std::cout << "Security regression tests passed\n";
         return 0;
     }

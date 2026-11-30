@@ -25,4 +25,7 @@ struct ApplicationBranding
 
     /** @brief Convert stored binary image bytes to a public base64 data URL. */
     [[nodiscard]] static std::string imageDataURL(std::string_view bytes);
+
+    /** @brief Return the built-in USR, ADM or Login Portal icon, or no default for other applications. */
+    [[nodiscard]] static std::optional<std::string> defaultIcon(std::string_view appName);
 };

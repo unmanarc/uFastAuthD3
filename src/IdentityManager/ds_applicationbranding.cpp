@@ -1,8 +1,27 @@
 #include "ds_applicationbranding.h"
+#include "defs.h"
+#include "iam_default_icons.h"
 
 #include <Mantids30/Core/Helpers/encoders.h>
 
 using Mantids30::Core::Helpers::Encoders;
+
+std::optional<std::string> ApplicationBranding::defaultIcon(std::string_view appName)
+{
+    if (appName == IAM_USRPORTAL_APPNAME)
+    {
+        return IAMDefaultIcons::USER;
+    }
+    if (appName == IAM_ADMPORTAL_APPNAME)
+    {
+        return IAMDefaultIcons::ADMIN;
+    }
+    if (appName == IAM_LOGINPORTAL_APPNAME)
+    {
+        return IAMDefaultIcons::LOGIN;
+    }
+    return std::nullopt;
+}
 
 std::string_view ApplicationBranding::imageMimeType(std::string_view bytes)
 {

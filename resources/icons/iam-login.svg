@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>IAM login portal</title>
+  <rect width="128" height="128" rx="28" fill="#087f74"/>
+  <rect x="60" y="26" width="38" height="76" rx="5" fill="none" stroke="#fff" stroke-width="8"/>
+  <path d="M24 64h49M58 49l15 15-15 15" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

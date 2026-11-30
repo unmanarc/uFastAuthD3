@@ -134,6 +134,7 @@ bool IdentityManager::initializeAdminAccountWithPasswordIfNotExist(const uint32_
     return false;
 }
 
+/** @brief Initialize a built-in application and seed missing portal icons without replacing custom branding. */
 bool IdentityManager::initializeApplicationWithScheme(std::string_view appName, std::string_view appDescription, std::string_view appURL, const uint32_t &schemeId, bool *alreadyExist) const
 {
     bool result = true;
@@ -150,6 +151,24 @@ bool IdentityManager::initializeApplicationWithScheme(std::string_view appName, 
     else
     {
         *alreadyExist = true;
+    }
+
+    // Backfill existing installations as well as newly created portals. An icon-only
+    // patch preserves any configured logo, and custom icons take precedence.
+    const auto defaultIcon = ApplicationBranding::defaultIcon(appName);
+    if (result && defaultIcon)
+    {
+        const auto branding = applications->getApplicationBranding(appName);
+        if (!branding)
+        {
+            return false;
+        }
+        if (!branding->icon || branding->icon->empty())
+        {
+            ApplicationBranding patch;
+            patch.icon = *defaultIcon;
+            result = applications->updateApplicationBranding(clientDetails, performedByUUID, appName, patch);
+        }
     }
 
     return result;
