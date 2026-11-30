@@ -149,10 +149,19 @@ public:
             LAST_LOGIN_IDENTIFIER = 2,             // Cannot update: this is the last login identifier field and you are trying to disable it.
             DB_ERROR = 3,                          // Database error occurred.
             DUPLICATE_VALUES_FOR_UNIQUE_FIELD = 4, // Cannot enable isUnique: duplicate values already exist for this field.
-            LOGIN_IDENTIFIER_VALUE_CONFLICT = 5    // Cannot enable isLoginIdentifier: value would conflict with existing login identifier values across accounts.
+            LOGIN_IDENTIFIER_VALUE_CONFLICT = 5,   // Cannot enable isLoginIdentifier: value would conflict with existing login identifier values across accounts.
+            INVALID_GROUP = 6                     // The assigned field group does not exist.
         };
 
         // Account Details Fields
+        /** @brief List field groups in display order, or return nullopt on a database error. */
+        virtual std::optional<std::vector<AccountDetailFieldGroup>> listAccountDetailFieldGroups() = 0;
+        /** @brief Create a named account field group. */
+        virtual bool createAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName) = 0;
+        /** @brief Rename a group and its assignments, or delete an empty group when newName is empty. */
+        virtual bool changeAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName, std::string_view newName) = 0;
+        /** @brief Swap a group's display order with its preceding or following group. */
+        virtual bool moveAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName, bool moveUp) = 0;
         virtual bool createAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName, const AccountDetailField &details) = 0;
         virtual UpdateAccountDetailFieldResult updateAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName,
                                                                         const AccountDetailField &details)

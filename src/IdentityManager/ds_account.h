@@ -6,6 +6,7 @@
 #include <boost/json/value.hpp>
 #include <ctime>
 #include <optional>
+#include <limits>
 #include <set>
 #include <string>
 
@@ -19,6 +20,20 @@ enum class AccountDetailsToShow : uint8_t
     IDENTITY // Text-only identity presentation, including authenticated login display names.
 };
 
+/** @brief Named account field section with an independently configurable display order. */
+struct AccountDetailFieldGroup
+{
+    std::string groupName;
+    int orderPriority = 0;
+    int fieldCount = 0;
+
+    /** @brief Serialize the persisted group name and display order. */
+    [[nodiscard]] boost::json::object toJSON() const
+    {
+        return {{"groupName", groupName}, {"orderPriority", orderPriority}, {"fieldCount", fieldCount}};
+    }
+};
+
 struct AccountDetailFieldValue
 {
     std::string name;
@@ -28,6 +43,8 @@ struct AccountDetailFieldValue
     std::optional<std::string> value;
     boost::json::value extendedAttribs;
     int orderPriority = 0;
+    std::string groupName;
+    int groupOrderPriority = std::numeric_limits<int>::max();
 
     [[nodiscard]] boost::json::object toJSON() const
     {
@@ -39,6 +56,8 @@ struct AccountDetailFieldValue
             {"type",              fieldType},
             {"regexpValidator",   fieldRegexpValidator},
             {"orderPriority",     orderPriority},
+            {"groupName",         groupName},
+            {"groupOrderPriority", groupOrderPriority},
             {"value",             fieldValue},
         };
     }
@@ -61,6 +80,8 @@ struct AccountDetailFieldValue
         fieldRegexpValidator = Mantids30::DataFormat::JSON::ASSTRING(json, "regexpValidator", "");
         extendedAttribs = Mantids30::DataFormat::JSON::MEMBER_OR_NULL(json, "extendedAttribs");
         orderPriority = Mantids30::DataFormat::JSON::ASINT(json, "orderPriority", 0);
+        groupName = Mantids30::DataFormat::JSON::ASSTRING(json, "groupName", "");
+        groupOrderPriority = Mantids30::DataFormat::JSON::ASINT(json, "groupOrderPriority", std::numeric_limits<int>::max());
 
         const auto &fieldValue = Mantids30::DataFormat::JSON::MEMBER_OR_NULL(json, "value");
         // Read the member itself and clear any previous value when it is absent or null.
@@ -80,6 +101,8 @@ struct AccountDetailField
     bool isUnique = false;
     bool isLoginIdentifier = false;
     int orderPriority = 0;
+    std::string groupName;
+    int groupOrderPriority = std::numeric_limits<int>::max();
     boost::json::value extendedAttributes;
 
     [[nodiscard]] std::string_view getRegexpValidatorText() const { return Mantids30::DataFormat::JSON::ASSTRING( Mantids30::DataFormat::JSON::MEMBER_OR_NULL(extendedAttributes,"behavior"), "regexpValidator", ""); }
@@ -90,6 +113,8 @@ struct AccountDetailField
     {
         return boost::json::object{
             {"orderPriority",      orderPriority},
+            {"groupName",          groupName},
+            {"groupOrderPriority", groupOrderPriority},
             {"description",        description},
             {"fieldType",          fieldType},
             {"isOptionalField",    isOptionalField},
@@ -102,6 +127,8 @@ struct AccountDetailField
     void fromJSON(const boost::json::value &r)
     {
         orderPriority = Mantids30::DataFormat::JSON::ASINT(r, "orderPriority", 0);
+        groupName = Mantids30::DataFormat::JSON::ASSTRING(r, "groupName", "");
+        groupOrderPriority = Mantids30::DataFormat::JSON::ASINT(r, "groupOrderPriority", std::numeric_limits<int>::max());
         description = Mantids30::DataFormat::JSON::ASSTRING(r, "description", "");
         fieldType = Mantids30::DataFormat::JSON::ASSTRING(r, "fieldType", "TEXTLINE");
         isOptionalField = Mantids30::DataFormat::JSON::ASBOOL(r, "isOptionalField", true);

@@ -43,6 +43,10 @@ bool IdentityManager_DB::initializeDatabase()
                                                PRIMARY KEY(`accountUUID`),
                                                FOREIGN KEY(`accountUUID`) REFERENCES accounts(`accountUUID`) ON DELETE CASCADE
                                            );)",
+        R"(CREATE TABLE IF NOT EXISTS iam.accountDetailFieldGroups (
+            groupName VARCHAR(256) NOT NULL PRIMARY KEY,
+            orderPriority INTEGER NOT NULL
+        );)",
         R"(CREATE TABLE IF NOT EXISTS `iam`.`accountDetailFields` (
                                              `fieldName`                     VARCHAR(256)   NOT NULL,
                                              `fieldDescription`              VARCHAR(4096)  NOT NULL,
@@ -51,7 +55,9 @@ bool IdentityManager_DB::initializeDatabase()
                                              `isOptionalField`               BOOLEAN        NOT NULL DEFAULT TRUE,
                                              `isLoginIdentifier`             BOOLEAN        NOT NULL DEFAULT FALSE,
                                              `jsonExtendedAttribs`           TEXT           DEFAULT NULL,
+                                             `f_groupName`                   VARCHAR(256)   NOT NULL CHECK(length(trim(f_groupName)) > 0),
                                              `orderPriority`                 INTEGER        NOT NULL,
+                                              FOREIGN KEY(`f_groupName`) REFERENCES accountDetailFieldGroups(`groupName`) ON UPDATE CASCADE ON DELETE RESTRICT,
                                               PRIMARY KEY(`fieldName`)
                                                                         );
                                        )",
@@ -64,6 +70,7 @@ bool IdentityManager_DB::initializeDatabase()
                                               PRIMARY KEY(`f_accountUUID`,`f_fieldName`)
                                                                         );
                                        )",
+        "CREATE INDEX IF NOT EXISTS iam.idx_accountDetailFields_groupName ON accountDetailFields(f_groupName);",
         R"(CREATE TABLE IF NOT EXISTS `iam`.`applications` (
                                               `appName`                                VARCHAR(256)  NOT NULL,
                                               `f_appCreatorAccountUUID`                CHAR(36)  NOT NULL,
@@ -537,10 +544,19 @@ bool IdentityManager_DB::initializeDatabase()
         // Install once, preserving administrator changes on subsequent starts.
         const auto photo = AccountImage::defaultField();
         success = m_sqlConnector->qExecuteEx(
+            "INSERT OR IGNORE INTO iam.accountDetailFieldGroups(groupName,orderPriority) "
+            "SELECT :groupName, COALESCE(MAX(orderPriority),-1)+1 FROM iam.accountDetailFieldGroups "
+            "HAVING NOT EXISTS (SELECT 1 FROM iam.accountDetailFields WHERE fieldName='PROFILE_IMAGE');",
+            {{":groupName", MAKE_VAR(STRING, photo.groupName)}});
+        if (!success)
+        {
+            return false;
+        }
+        success = m_sqlConnector->qExecuteEx(
             "INSERT OR IGNORE INTO iam.accountDetailFields "
-            "(fieldName,fieldDescription,fieldType,isOptionalField,isUnique,isLoginIdentifier,jsonExtendedAttribs,orderPriority) "
-            "VALUES ('PROFILE_IMAGE','Profile photo','IMAGE',1,0,0,:attributes,-1);",
-            {{":attributes", MAKE_VAR(STRING, DataFormat::JSON::toString(photo.extendedAttributes))}});
+            "(fieldName,fieldDescription,fieldType,isOptionalField,isUnique,isLoginIdentifier,jsonExtendedAttribs,orderPriority,f_groupName) "
+            "VALUES ('PROFILE_IMAGE','Profile photo','IMAGE',1,0,0,:attributes,-1,:groupName);",
+            {{":attributes", MAKE_VAR(STRING, DataFormat::JSON::toString(photo.extendedAttributes))}, {":groupName", MAKE_VAR(STRING, photo.groupName)}});
     }
     return success;
 }

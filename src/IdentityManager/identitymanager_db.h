@@ -95,6 +95,14 @@ public:
         bool blockAccountUsingToken(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, std::string_view blockToken) override;
 
         // Account Details Fields
+        /** @copydoc IdentityManager::Accounts::listAccountDetailFieldGroups */
+        std::optional<std::vector<AccountDetailFieldGroup>> listAccountDetailFieldGroups() override;
+        /** @copydoc IdentityManager::Accounts::createAccountDetailFieldGroup */
+        bool createAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName) override;
+        /** @copydoc IdentityManager::Accounts::changeAccountDetailFieldGroup */
+        bool changeAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName, std::string_view newName) override;
+        /** @copydoc IdentityManager::Accounts::moveAccountDetailFieldGroup */
+        bool moveAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName, bool moveUp) override;
         bool createAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName, const AccountDetailField &details) override;
         UpdateAccountDetailFieldResult updateAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName,
                                                                 const AccountDetailField &details) override;
@@ -117,10 +125,13 @@ public:
                                                                             const std::map<std::string, std::string> &inputFieldValues, bool isAdmin) override;
 
     private:
+        /** @brief Swap adjacent fields within the same group while holding the database lock. */
+        bool _moveAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName, bool moveUp);
+        /** @brief Validate a field's optional group assignment while holding the database lock. */
+        bool _isValidAccountDetailFieldGroup(std::string_view groupName);
         std::map<std::string, AccountDetailField> _listAccountDetailFields();
         UpdateAccountDetailFieldValuesResult _updateAccountDetailFieldValues(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID,
                                                                               const std::map<std::string, std::string> &inputFieldValues, bool isAdmin);
-        void _reorderAccountDetailFields();
         bool isThereAnotherAdmin(std::string_view accountUUID);
         IdentityManager_DB *_parent;
     };

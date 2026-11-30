@@ -8,6 +8,7 @@
 #include <Mantids30/Core/Helpers/random.h>
 
 #include <boost/algorithm/string/join.hpp>
+#include <boost/algorithm/string/trim.hpp>
 #include <boost/regex.hpp>
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <optional>
@@ -24,6 +25,142 @@
 using namespace Mantids30;
 using namespace Mantids30::Core::Memory;
 using namespace Mantids30::DB::Common;
+
+namespace
+{
+/** @brief Require a nonempty, trimmed group name without ASCII control characters. */
+bool validFieldGroupName(std::string_view name)
+{
+    static const boost::regex pattern("[^\\x00-\\x1f\\x7f]+");
+    const std::string text(name);
+    return !text.empty() && text.size() <= 256 && boost::algorithm::trim_copy(text) == text && boost::regex_match(text, pattern);
+}
+}
+
+/** @brief Read all field groups in their configured display order, including empty groups. */
+std::optional<std::vector<AccountDetailFieldGroup>> IdentityManager_DB::Accounts_DB::listAccountDetailFieldGroups()
+{
+    std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
+    std::vector<AccountDetailFieldGroup> groups;
+    Abstract::STRING name;
+    Abstract::INT32 priority, fieldCount;
+    auto query = _parent->m_sqlConnector->qSelect(
+        "SELECT groups.groupName, groups.orderPriority, (SELECT COUNT(*) FROM iam.accountDetailFields fields WHERE fields.f_groupName=groups.groupName) "
+        "FROM iam.accountDetailFieldGroups groups ORDER BY groups.orderPriority, groups.groupName;", {}, {&name, &priority, &fieldCount});
+    if (query && query->isSuccessful())
+    {
+        while (query->step())
+        {
+            groups.push_back({name.getValue(), priority.getValue(), fieldCount.getValue()});
+        }
+    }
+    if (!query || !query->isSuccessful())
+    {
+        return std::nullopt;
+    }
+    return groups;
+}
+
+/** @brief Append a named group after the existing groups. */
+bool IdentityManager_DB::Accounts_DB::createAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view groupName)
+{
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    if (!validFieldGroupName(groupName) || !_parent->m_sqlConnector->qExecuteEx(
+            "INSERT INTO iam.accountDetailFieldGroups(groupName, orderPriority) "
+            "SELECT :name, COALESCE(MAX(orderPriority), -1) + 1 FROM iam.accountDetailFieldGroups;",
+            {{":name", MAKE_VAR(STRING, groupName)}}))
+    {
+        return false;
+    }
+    _parent->logSecurityEventOnAccountDetailFields(groupName, SecurityEventAction::CREATE, "Account field group created", performedBy, clientDetails);
+    return true;
+}
+
+/** @brief Rename a group or delete an empty group; populated groups remain protected by the foreign key. */
+bool IdentityManager_DB::Accounts_DB::changeAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy,
+                                                                   std::string_view groupName, std::string_view newName)
+{
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    if (!validFieldGroupName(groupName) || (!newName.empty() && !validFieldGroupName(newName)))
+    {
+        return false;
+    }
+    Transaction transaction(*_parent->m_sqlConnector);
+    Abstract::STRING existing;
+    if (!transaction.isValid() || !_parent->m_sqlConnector->qSelectSingleRow(
+            "SELECT groupName FROM iam.accountDetailFieldGroups WHERE groupName=:name;", {{":name", MAKE_VAR(STRING, groupName)}}, {&existing}))
+    {
+        return transaction.finalize(false);
+    }
+    const bool changed = newName.empty()
+        ? _parent->m_sqlConnector->qExecuteEx("DELETE FROM iam.accountDetailFieldGroups WHERE groupName=:name;", {{":name", MAKE_VAR(STRING, groupName)}})
+        : _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountDetailFieldGroups SET groupName=:newName WHERE groupName=:name;",
+            {{":name", MAKE_VAR(STRING, groupName)}, {":newName", MAKE_VAR(STRING, newName)}});
+    if (!changed)
+    {
+        return transaction.finalize(false);
+    }
+    _parent->logSecurityEventOnAccountDetailFields(groupName, newName.empty() ? SecurityEventAction::DELETE : SecurityEventAction::UPDATE,
+        newName.empty() ? "Empty account field group removed" : "Account field group renamed to " + std::string(newName), performedBy, clientDetails);
+    return transaction.finalize();
+}
+
+/** @brief Swap adjacent groups atomically while leaving each field's own order unchanged. */
+bool IdentityManager_DB::Accounts_DB::moveAccountDetailFieldGroup(const ClientDetails &clientDetails, std::string_view performedBy,
+                                                                 std::string_view groupName, bool moveUp)
+{
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    Transaction transaction(*_parent->m_sqlConnector);
+    Abstract::INT32 currentPriority, targetPriority;
+    Abstract::STRING targetName;
+    if (!transaction.isValid() || !_parent->m_sqlConnector->qSelectSingleRow(
+            "SELECT orderPriority FROM iam.accountDetailFieldGroups WHERE groupName=:name;",
+            {{":name", MAKE_VAR(STRING, groupName)}}, {&currentPriority}))
+    {
+        return transaction.finalize(false);
+    }
+    // Names provide a deterministic tie-breaker even if priorities were edited directly in SQL.
+    const std::string targetQuery = moveUp
+        ? "SELECT groupName, orderPriority FROM iam.accountDetailFieldGroups WHERE (orderPriority, groupName) < (:priority, :name) ORDER BY orderPriority DESC, groupName DESC LIMIT 1;"
+        : "SELECT groupName, orderPriority FROM iam.accountDetailFieldGroups WHERE (orderPriority, groupName) > (:priority, :name) ORDER BY orderPriority, groupName LIMIT 1;";
+    auto target = _parent->m_sqlConnector->qSelect(targetQuery,
+        {{":priority", MAKE_VAR(INT32, currentPriority.getValue())}, {":name", MAKE_VAR(STRING, groupName)}}, {&targetName, &targetPriority});
+    if (!target || !target->isSuccessful())
+    {
+        target.reset();
+        return transaction.finalize(false);
+    }
+    if (!target->step())
+    {
+        const bool successful = target->isSuccessful();
+        target.reset();
+        return transaction.finalize(successful);
+    }
+    target.reset();
+    if (!_parent->m_sqlConnector->qExecuteEx(
+            "UPDATE iam.accountDetailFieldGroups SET orderPriority = CASE WHEN groupName=:name THEN :targetPriority ELSE :currentPriority END "
+            "WHERE groupName IN (:name, :targetName);",
+            {{":name", MAKE_VAR(STRING, groupName)}, {":targetName", MAKE_VAR(STRING, targetName.getValue())},
+             {":targetPriority", MAKE_VAR(INT32, targetPriority.getValue())}, {":currentPriority", MAKE_VAR(INT32, currentPriority.getValue())}}))
+    {
+        return transaction.finalize(false);
+    }
+    _parent->logSecurityEventOnAccountDetailFields(groupName, SecurityEventAction::UPDATE,
+        moveUp ? "Account field group moved up" : "Account field group moved down", performedBy, clientDetails);
+    return transaction.finalize();
+}
+
+/** @brief Require a nonempty assignment referencing an existing group. */
+bool IdentityManager_DB::Accounts_DB::_isValidAccountDetailFieldGroup(std::string_view groupName)
+{
+    if (groupName.empty())
+    {
+        return false;
+    }
+    Abstract::STRING existing;
+    return _parent->m_sqlConnector->qSelectSingleRow("SELECT groupName FROM iam.accountDetailFieldGroups WHERE groupName=:name;",
+        {{":name", MAKE_VAR(STRING, groupName)}}, {&existing});
+}
 
 std::optional<AccountDetails> IdentityManager_DB::Accounts_DB::getAccountDetails(std::string_view accountUUID, const AccountDetailsToShow &detailsToShow)
 {
@@ -81,16 +218,20 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::js
         isUnique,
         isLoginIdentifier,
         jsonExtendedAttribs,
-        orderPriority
-    FROM accountDetailFields
-    ORDER BY orderPriority ASC
+        fields.orderPriority,
+        COALESCE(fields.f_groupName, ''),
+        COALESCE(groups.orderPriority, 2147483647)
+    FROM iam.accountDetailFields fields
+    LEFT JOIN iam.accountDetailFieldGroups groups ON groups.groupName = fields.f_groupName
+    ORDER BY fields.orderPriority ASC
     )";
 
     {
-        Abstract::INT32 orderPriority;
+        Abstract::INT32 orderPriority, groupOrderPriority;
+        Abstract::STRING groupName;
         Abstract::STRING fieldName, fieldDescription, fieldType, jsonExtendedAttribsText;
         Abstract::BOOL isOptionalField, isUnique, isLoginIdentifier;
-        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect(sqlQueryStr, {}, {&fieldName, &fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority});
+        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect(sqlQueryStr, {}, {&fieldName, &fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority, &groupName, &groupOrderPriority});
 
         if (i && i->isSuccessful())
         {
@@ -111,6 +252,8 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchFields(const boost::js
                     {"isLoginIdentifier", isLoginIdentifier.getValue()},
                     {"extendedAttributes", extendedAttributes},
                     {"orderPriority",     orderPriority.getValue()},
+                    {"groupName", groupName.getValue()},
+                    {"groupOrderPriority", groupOrderPriority.getValue()},
                 };
 
                 result["data"].as_array().push_back(row);
@@ -126,7 +269,7 @@ bool IdentityManager_DB::Accounts_DB::createAccountDetailField(const ClientDetai
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     // Invalid condition.
-    if ((details.isLoginIdentifier && !details.isUnique) || !AccountImage::validDefinition(details))
+    if ((details.isLoginIdentifier && !details.isUnique) || !AccountImage::validDefinition(details) || !_isValidAccountDetailFieldGroup(details.groupName))
     {
         return false;
     }
@@ -135,7 +278,7 @@ bool IdentityManager_DB::Accounts_DB::createAccountDetailField(const ClientDetai
     int32_t maxOrderPriority = 0;
     {
         Abstract::INT32 maxPriority;
-        if (_parent->m_sqlConnector->qSelectSingleRow("SELECT MAX(`orderPriority`) FROM iam.accountDetailFields;", {}, {&maxPriority}))
+        if (_parent->m_sqlConnector->qSelectSingleRow("SELECT MAX(orderPriority) FROM iam.accountDetailFields WHERE f_groupName=:group;", {{":group", MAKE_VAR(STRING, details.groupName)}}, {&maxPriority}))
         {
             if (!maxPriority.isNull())
             {
@@ -145,8 +288,8 @@ bool IdentityManager_DB::Accounts_DB::createAccountDetailField(const ClientDetai
     }
 
     if (_parent->m_sqlConnector
-            ->qExecuteEx("INSERT INTO iam.accountDetailFields (`fieldName`, `fieldDescription`, `fieldType`, `isOptionalField`, `isUnique`,`isLoginIdentifier`, `jsonExtendedAttribs`, `orderPriority`)"
-                         " VALUES (:fieldName, :fieldDescription, :fieldType, :isOptionalField, :isUnique, :isLoginIdentifier, :jsonExtendedAttribs, :orderPriority);",
+            ->qExecuteEx("INSERT INTO iam.accountDetailFields (`fieldName`, `fieldDescription`, `fieldType`, `isOptionalField`, `isUnique`,`isLoginIdentifier`, `jsonExtendedAttribs`, `orderPriority`, `f_groupName`)"
+                         " VALUES (:fieldName, :fieldDescription, :fieldType, :isOptionalField, :isUnique, :isLoginIdentifier, :jsonExtendedAttribs, :orderPriority, :groupName);",
                          {{":fieldName", MAKE_VAR(STRING, fieldName)},
                           {":fieldDescription", MAKE_VAR(STRING, details.description)},
                           {":fieldType", MAKE_VAR(STRING, details.fieldType)},
@@ -154,7 +297,7 @@ bool IdentityManager_DB::Accounts_DB::createAccountDetailField(const ClientDetai
                           {":isUnique", MAKE_VAR(BOOL, details.isUnique)},
                           {":isLoginIdentifier", MAKE_VAR(BOOL, details.isLoginIdentifier)},
                           {":jsonExtendedAttribs", MAKE_VAR(STRING, DataFormat::JSON::toString(details.extendedAttributes))},
-                          {":orderPriority", MAKE_VAR(INT32, maxOrderPriority)}}))
+                          {":orderPriority", MAKE_VAR(INT32, maxOrderPriority)}, {":groupName", MAKE_VAR(STRING, details.groupName)}}))
     {
         _parent->logSecurityEventOnAccountDetailFields(fieldName, SecurityEventAction::CREATE, "Account detail field created", performedBy, clientDetails);
         return true;
@@ -163,118 +306,74 @@ bool IdentityManager_DB::Accounts_DB::createAccountDetailField(const ClientDetai
     return false;
 }
 
+/** @brief Move a field up within its assigned group. */
 bool IdentityManager_DB::Accounts_DB::moveAccountDetailFieldUp(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
-
-    // Get the current orderPriority of the field
-    Abstract::INT32 currentOrderPriority;
-    bool fieldExists = _parent->m_sqlConnector->qSelectSingleRow("SELECT `orderPriority` FROM iam.accountDetailFields WHERE `fieldName` = :fieldName;",
-                                                                 {{":fieldName", MAKE_VAR(STRING, fieldName)}},
-                                                                 {&currentOrderPriority});
-
-    if (!fieldExists)
-    {
-        return false;
-    }
-
-    // Find the field with the largest orderPriority that is still less than the current field's orderPriority
-    Abstract::INT32 targetOrderPriority;
-    if (!_parent->m_sqlConnector->qSelectSingleRow("SELECT MAX(`orderPriority`) FROM iam.accountDetailFields WHERE `orderPriority` < :currentOrderPriority;",
-                                                   {{":currentOrderPriority", MAKE_VAR(INT32, currentOrderPriority.getValue())}},
-                                                   {&targetOrderPriority}))
-    {
-        return false;
-    }
-
-    // If no field exists with a lower orderPriority, already at the top
-    if (targetOrderPriority.isNull())
-    {
-        return true; // Already at the top, consider it success
-    }
-
-    // Swap the orderPriority values using a transaction
-    Transaction tg(*_parent->m_sqlConnector);
-
-    // Update the target field to have the current field's orderPriority
-    if (!_parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountDetailFields SET `orderPriority` = :currentOrderPriority WHERE `orderPriority` = :targetOrderPriority;",
-                                             {{":currentOrderPriority", MAKE_VAR(INT32, currentOrderPriority.getValue())}, {":targetOrderPriority", MAKE_VAR(INT32, targetOrderPriority.getValue())}}))
-    {
-        return tg.finalize(false);
-    }
-
-    // Update the current field to have the target's orderPriority
-    if (!_parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountDetailFields SET `orderPriority` = :targetOrderPriority WHERE `fieldName` = :fieldName AND `orderPriority` = :currentOrderPriority;",
-                                             {{":targetOrderPriority", MAKE_VAR(INT32, targetOrderPriority.getValue())},
-                                              {":fieldName", MAKE_VAR(STRING, fieldName)},
-                                              {":currentOrderPriority", MAKE_VAR(INT32, currentOrderPriority.getValue())}}))
-    {
-        return tg.finalize(false);
-    }
-
-    _parent->logSecurityEventOnAccountDetailFields(fieldName, SecurityEventAction::UPDATE, "Account detail field moved up", performedBy, clientDetails);
-
-    return tg.finalize(true);
+    return _moveAccountDetailField(clientDetails, performedBy, fieldName, true);
 }
 
+/** @brief Move a field down within its assigned group. */
 bool IdentityManager_DB::Accounts_DB::moveAccountDetailFieldDown(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    return _moveAccountDetailField(clientDetails, performedBy, fieldName, false);
+}
 
-    // Get the current orderPriority of the field
-    Abstract::INT32 currentOrderPriority;
-    bool fieldExists = _parent->m_sqlConnector->qSelectSingleRow("SELECT `orderPriority` FROM iam.accountDetailFields WHERE `fieldName` = :fieldName;",
-                                                                 {{":fieldName", MAKE_VAR(STRING, fieldName)}},
-                                                                 {&currentOrderPriority});
-
-    if (!fieldExists)
+/** @brief Swap adjacent fields in one group without modifying fields in any other group. */
+bool IdentityManager_DB::Accounts_DB::_moveAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy,
+                                                             std::string_view fieldName, bool moveUp)
+{
+    Transaction transaction(*_parent->m_sqlConnector);
+    Abstract::INT32 priority, targetPriority;
+    Abstract::STRING groupName, targetName;
+    if (!transaction.isValid() || !_parent->m_sqlConnector->qSelectSingleRow(
+            "SELECT orderPriority, f_groupName FROM iam.accountDetailFields WHERE fieldName=:name;",
+            {{":name", MAKE_VAR(STRING, fieldName)}}, {&priority, &groupName}))
     {
-        return false;
+        return transaction.finalize(false);
     }
-
-    // Find the field with the smallest orderPriority that is greater than the current field's orderPriority
-    Abstract::INT32 targetOrderPriority;
-    if (!_parent->m_sqlConnector->qSelectSingleRow("SELECT MIN(`orderPriority`) FROM iam.accountDetailFields WHERE `orderPriority` > :currentOrderPriority;",
-                                                   {{":currentOrderPriority", MAKE_VAR(INT32, currentOrderPriority.getValue())}},
-                                                   {&targetOrderPriority}))
+    const std::string query = moveUp
+        ? "SELECT fieldName, orderPriority FROM iam.accountDetailFields WHERE f_groupName=:group AND (orderPriority,fieldName)<(:priority,:name) ORDER BY orderPriority DESC,fieldName DESC LIMIT 1;"
+        : "SELECT fieldName, orderPriority FROM iam.accountDetailFields WHERE f_groupName=:group AND (orderPriority,fieldName)>(:priority,:name) ORDER BY orderPriority,fieldName LIMIT 1;";
+    auto target = _parent->m_sqlConnector->qSelect(query,
+        {{":group", MAKE_VAR(STRING, groupName.getValue())}, {":priority", MAKE_VAR(INT32, priority.getValue())}, {":name", MAKE_VAR(STRING, fieldName)}},
+        {&targetName, &targetPriority});
+    if (!target || !target->isSuccessful())
     {
-        return false;
+        target.reset();
+        return transaction.finalize(false);
     }
-
-    // If no field exists with a higher orderPriority, already at the bottom
-    if (targetOrderPriority.isNull())
+    if (!target->step())
     {
-        return true; // Already at the bottom, consider it success
+        const bool successful = target->isSuccessful();
+        target.reset();
+        return transaction.finalize(successful);
     }
-
-    // Swap the orderPriority values using a transaction
-    Transaction tg(*_parent->m_sqlConnector);
-
-    // Update the target field to have the current field's orderPriority
-    if (!_parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountDetailFields SET `orderPriority` = :currentOrderPriority WHERE `orderPriority` = :targetOrderPriority;",
-                                             {{":currentOrderPriority", MAKE_VAR(INT32, currentOrderPriority.getValue())}, {":targetOrderPriority", MAKE_VAR(INT32, targetOrderPriority.getValue())}}))
+    target.reset();
+    if (!_parent->m_sqlConnector->qExecuteEx(
+            "UPDATE iam.accountDetailFields SET orderPriority=CASE WHEN fieldName=:name THEN :targetPriority ELSE :priority END "
+            "WHERE fieldName IN (:name,:targetName) AND f_groupName=:group;",
+            {{":name", MAKE_VAR(STRING, fieldName)}, {":targetName", MAKE_VAR(STRING, targetName.getValue())},
+             {":priority", MAKE_VAR(INT32, priority.getValue())}, {":targetPriority", MAKE_VAR(INT32, targetPriority.getValue())},
+             {":group", MAKE_VAR(STRING, groupName.getValue())}}))
     {
-        return tg.finalize(false);
+        return transaction.finalize(false);
     }
-
-    // Update the current field to have the target's orderPriority
-    if (!_parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountDetailFields SET `orderPriority` = :targetOrderPriority WHERE `fieldName` = :fieldName AND `orderPriority` = :currentOrderPriority;",
-                                             {{":targetOrderPriority", MAKE_VAR(INT32, targetOrderPriority.getValue())},
-                                              {":fieldName", MAKE_VAR(STRING, fieldName)},
-                                              {":currentOrderPriority", MAKE_VAR(INT32, currentOrderPriority.getValue())}}))
-    {
-        return tg.finalize(false);
-    }
-
-    _parent->logSecurityEventOnAccountDetailFields(fieldName, SecurityEventAction::UPDATE, "Account detail field moved down", performedBy, clientDetails);
-
-    return tg.finalize(true);
+    _parent->logSecurityEventOnAccountDetailFields(fieldName, SecurityEventAction::UPDATE,
+        moveUp ? "Account field moved up within its group" : "Account field moved down within its group", performedBy, clientDetails);
+    return transaction.finalize();
 }
 
 IdentityManager::Accounts::UpdateAccountDetailFieldResult IdentityManager_DB::Accounts_DB::updateAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy,
                                                                                                                     std::string_view fieldName, const AccountDetailField &details)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+
+    if (!_isValidAccountDetailFieldGroup(details.groupName))
+    {
+        return UpdateAccountDetailFieldResult::INVALID_GROUP;
+    }
 
     // Invalid condition.
     if ((details.isLoginIdentifier && !details.isUnique) || !AccountImage::validDefinition(details))
@@ -395,14 +494,17 @@ IdentityManager::Accounts::UpdateAccountDetailFieldResult IdentityManager_DB::Ac
 
     // Step 3: Update the field.
     if (!_parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountDetailFields SET `fieldDescription`=:fieldDescription, `fieldType`=:fieldType, `isOptionalField`=:isOptionalField, "
-                                             "`isUnique`=:isUnique, `isLoginIdentifier`=:isLoginIdentifier, `jsonExtendedAttribs`=:jsonExtendedAttribs WHERE `fieldName`=:fieldName;",
+                                             "`isUnique`=:isUnique, `isLoginIdentifier`=:isLoginIdentifier, `jsonExtendedAttribs`=:jsonExtendedAttribs, "
+                                             "orderPriority=CASE WHEN f_groupName=:groupName THEN orderPriority ELSE "
+                                             "(SELECT COALESCE(MAX(orderPriority),-1)+1 FROM iam.accountDetailFields WHERE f_groupName=:groupName) END, "
+                                             "`f_groupName`=:groupName WHERE `fieldName`=:fieldName;",
                                              {{":fieldName", MAKE_VAR(STRING, fieldName)},
                                               {":fieldDescription", MAKE_VAR(STRING, details.description)},
                                               {":fieldType", MAKE_VAR(STRING, details.fieldType)},
                                               {":isOptionalField", MAKE_VAR(BOOL, details.isOptionalField)},
                                               {":isUnique", MAKE_VAR(BOOL, details.isUnique)},
                                               {":isLoginIdentifier", MAKE_VAR(BOOL, details.isLoginIdentifier)},
-                                              {":jsonExtendedAttribs", MAKE_VAR(STRING, DataFormat::JSON::toString(details.extendedAttributes))}}))
+                                              {":jsonExtendedAttribs", MAKE_VAR(STRING, DataFormat::JSON::toString(details.extendedAttributes))}, {":groupName", MAKE_VAR(STRING, details.groupName)}}))
     {
         return UpdateAccountDetailFieldResult::DB_ERROR;
     }
@@ -451,39 +553,8 @@ IdentityManager::Accounts::RemoveAccountDetailFieldResult IdentityManager_DB::Ac
     _parent->logSecurityEventOnAccountDetailFields(fieldName, SecurityEventAction::DELETE, "Account detail field removed", performedBy, clientDetails);
 
     // Step 4: Reorder orderPriority to be contiguous [0, 1, 2, ...]
-    _reorderAccountDetailFields();
 
     return RemoveAccountDetailFieldResult::SUCCESS;
-}
-
-void IdentityManager_DB::Accounts_DB::_reorderAccountDetailFields()
-{
-    // Get all field names ordered by the current orderPriority
-    std::vector<std::string> fieldNames;
-    {
-        Abstract::STRING fieldName;
-        std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `fieldName` FROM iam.accountDetailFields ORDER BY `orderPriority` ASC;", {}, {&fieldName});
-        if (i && i->isSuccessful())
-        {
-            while (i->step())
-            {
-                fieldNames.push_back(fieldName.getValue());
-            }
-        }
-    }
-
-    // Update each field with its new contiguous orderPriority [0, 1, 2, ...]
-    int32_t newPriority = 0;
-    for (const std::string &fieldName : fieldNames)
-    {
-        _parent->m_sqlConnector->qExecuteEx(
-            "UPDATE iam.accountDetailFields SET `orderPriority` = :newPriority WHERE `fieldName` = :fieldName;",
-            {
-                {":newPriority", MAKE_VAR(INT32, newPriority)},
-                {":fieldName", MAKE_VAR(STRING, fieldName)},
-            });
-        newPriority++;
-    }
 }
 
 std::map<std::string, AccountDetailField> IdentityManager_DB::Accounts_DB::listAccountDetailFields()
@@ -501,12 +572,15 @@ std::optional<AccountDetailField> IdentityManager_DB::Accounts_DB::getAccountDet
     Abstract::STRING fieldDescription, fieldType;
     Abstract::BOOL isOptionalField, isUnique, isLoginIdentifier;
     Abstract::STRING jsonExtendedAttribsText;
-    Abstract::INT32 orderPriority;
+    Abstract::INT32 orderPriority, groupOrderPriority;
+    Abstract::STRING groupName;
 
-    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `fieldDescription`,`fieldType`,`isOptionalField`, `isUnique`, `isLoginIdentifier`,`jsonExtendedAttribs`,`orderPriority` FROM "
-                                                  "`iam`.`accountDetailFields` WHERE `fieldName` = :fieldName;",
+    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT fieldDescription, fieldType, isOptionalField, isUnique, isLoginIdentifier, jsonExtendedAttribs, fields.orderPriority, "
+                                                  "COALESCE(fields.f_groupName, ''), COALESCE(groups.orderPriority, 2147483647) "
+                                                  "FROM iam.accountDetailFields fields LEFT JOIN iam.accountDetailFieldGroups groups ON groups.groupName=fields.f_groupName "
+                                                  "WHERE fieldName=:fieldName;",
                                                   {{":fieldName", MAKE_VAR(STRING, fieldName)}},
-                                                  {&fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority}))
+                                                  {&fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority, &groupName, &groupOrderPriority}))
     {
         boost::json::value result;
         DataFormat::JSON::parse(jsonExtendedAttribsText.getValue(), result);
@@ -518,6 +592,8 @@ std::optional<AccountDetailField> IdentityManager_DB::Accounts_DB::getAccountDet
         field.isLoginIdentifier = isLoginIdentifier.getValue();
         field.extendedAttributes = result;
         field.orderPriority = orderPriority.getValue();
+        field.groupName = groupName.getValue();
+        field.groupOrderPriority = groupOrderPriority.getValue();
 
         return field;
     }
@@ -627,6 +703,7 @@ UpdateAccountDetailFieldValuesResult IdentityManager_DB::Accounts_DB::updateAcco
     }
 }
 
+/** @brief Read field definitions without reacquiring the caller's database lock. */
 std::map<std::string, AccountDetailField> IdentityManager_DB::Accounts_DB::_listAccountDetailFields()
 {
     std::map<std::string, AccountDetailField> fieldMap;
@@ -635,12 +712,15 @@ std::map<std::string, AccountDetailField> IdentityManager_DB::Accounts_DB::_list
     Abstract::STRING fieldName, fieldDescription, fieldType;
     Abstract::BOOL isOptionalField, isUnique, isLoginIdentifier;
     Abstract::STRING jsonExtendedAttribsText;
-    Abstract::INT32 orderPriority;
+    Abstract::INT32 orderPriority, groupOrderPriority;
+    Abstract::STRING groupName;
 
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `fieldName`, `fieldDescription`, `fieldType`, `isOptionalField`, `isUnique`, `isLoginIdentifier`, `jsonExtendedAttribs`, "
-                                                                "`orderPriority` FROM `iam`.`accountDetailFields` ORDER BY `orderPriority` ASC;",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT fieldName, fieldDescription, fieldType, isOptionalField, isUnique, isLoginIdentifier, jsonExtendedAttribs, fields.orderPriority, "
+                                                                "COALESCE(fields.f_groupName, ''), COALESCE(groups.orderPriority, 2147483647) "
+                                                                "FROM iam.accountDetailFields fields LEFT JOIN iam.accountDetailFieldGroups groups ON groups.groupName=fields.f_groupName "
+                                                                "ORDER BY fields.orderPriority;",
                                                                 {},
-                                                                {&fieldName, &fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority});
+                                                                {&fieldName, &fieldDescription, &fieldType, &isOptionalField, &isUnique, &isLoginIdentifier, &jsonExtendedAttribsText, &orderPriority, &groupName, &groupOrderPriority});
 
     if (i && i->isSuccessful())
     {
@@ -660,6 +740,8 @@ std::map<std::string, AccountDetailField> IdentityManager_DB::Accounts_DB::_list
             field.isLoginIdentifier = isLoginIdentifier.getValue();
             field.extendedAttributes = result;
             field.orderPriority = orderPriority.getValue();
+            field.groupName = groupName.getValue();
+            field.groupOrderPriority = groupOrderPriority.getValue();
 
             fieldMap[fieldName.getValue()] = field;
         }
@@ -828,21 +910,23 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
     std::map<std::string, AccountDetailFieldValue> detailValues;
 
     Abstract::STRING fieldName, fieldDescription, fieldType, jsonExtendedAttribsText, value;
-    Abstract::INT32 orderPriority;
+    Abstract::INT32 orderPriority, groupOrderPriority;
+    Abstract::STRING groupName;
 
     std::string query = R"(
-                             SELECT vadf.fieldName, vadf.fieldDescription, vadf.fieldType, vadf.jsonExtendedAttribs, vadf.orderPriority, vadv.value
+                             SELECT vadf.fieldName, vadf.fieldDescription, vadf.fieldType, vadf.jsonExtendedAttribs, vadf.orderPriority, vadv.value, COALESCE(vadf.f_groupName, ''), COALESCE(groups.orderPriority, 2147483647)
                              FROM iam.accountDetailFields vadf
+                             LEFT JOIN iam.accountDetailFieldGroups groups ON groups.groupName=vadf.f_groupName
                              LEFT JOIN iam.accountDetailValues vadv ON vadf.fieldName = vadv.f_fieldName
                              AND vadv.f_accountUUID = :accountUUID
                              WHERE (:includeImages = 1 OR vadf.fieldType != 'IMAGE')
-                             ORDER BY vadf.orderPriority ASC
+                             ORDER BY groups.orderPriority IS NULL, groups.orderPriority, groups.groupName, vadf.orderPriority, vadf.fieldName
                          )";
 
     std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect(query,
                                                                 {{":accountUUID", MAKE_VAR(STRING, accountUUID)},
                                                                  {":includeImages", MAKE_VAR(BOOL, detailsToShow == AccountDetailsToShow::ALL || detailsToShow == AccountDetailsToShow::APISYNC)}},
-                                                                {&fieldName, &fieldDescription, &fieldType, &jsonExtendedAttribsText, &orderPriority, &value});
+                                                                {&fieldName, &fieldDescription, &fieldType, &jsonExtendedAttribsText, &orderPriority, &value, &groupName, &groupOrderPriority});
 
     if (i && i->isSuccessful())
     {
@@ -896,6 +980,8 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
                 field.fieldRegexpValidator = DataFormat::JSON::ASSTRING(DataFormat::JSON::MEMBER_OR_NULL(extendedAttributes, "behavior"), "regexpValidator", ""); // TODO: remover esta linea
                 field.extendedAttribs = extendedAttributes;
                 field.orderPriority = orderPriority.getValue();
+                field.groupName = groupName.getValue();
+                field.groupOrderPriority = groupOrderPriority.getValue();
 
                 if (value.isNull())
                 {

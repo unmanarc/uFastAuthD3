@@ -29,6 +29,7 @@ AccountDetailField AccountImage::defaultField()
 {
     AccountDetailField field;
     field.description = "Profile photo";
+    field.groupName = "Personal Information";
     field.fieldType = "IMAGE";
     field.extendedAttributes = boost::json::object{
         {"security", boost::json::object{{"canUserEdit", true}, {"canUserView", true}}},
