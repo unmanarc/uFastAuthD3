@@ -39,8 +39,69 @@
         }
     }
 
-    // Share account presentation and field conversion across both portals.
-    window.portalUI = Object.freeze({parseBooleanField, readAccountFieldValue, setAccountName});
+    /** @brief Reset only the selected editor's tabs, including Bootstrap accessibility state. */
+    function resetEditorTabs(selector, tabSelector) {
+        const modal = document.querySelector(selector);
+        modal.querySelectorAll('.nav-link[data-bs-toggle="tab"]').forEach(tab => {
+            tab.classList.remove('active');
+            tab.setAttribute('aria-selected', 'false');
+            tab.setAttribute('tabindex', '-1');
+        });
+        modal.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('show', 'active'));
+        const tab = modal.querySelector(tabSelector || '.nav-link[data-bs-toggle="tab"]');
+        bootstrap.Tab.getOrCreateInstance(tab).show();
+    }
+
+    /** @brief Hide stale editor fields during reads and provide a local retry on failure. */
+    function setEditorState(selector, state, retry) {
+        const modal = document.querySelector(selector);
+        const content = modal.querySelector('.tab-content');
+        // Keep keyboard focus inside the dialog when a reload removes its focused retry button or field.
+        const activeElement = document.activeElement;
+        const restoreFocus = modal.contains(activeElement) &&
+            (content.contains(activeElement) || activeElement.closest('.editor-feedback'));
+        content.classList.toggle('d-none', state !== 'ready');
+        content.setAttribute('aria-busy', String(state === 'loading'));
+        let feedback = modal.querySelector('.editor-feedback');
+        if (!feedback) {
+            feedback = document.createElement('div');
+            feedback.className = 'editor-feedback alert mt-3';
+            content.before(feedback);
+        }
+        feedback.classList.toggle('d-none', state === 'ready');
+        feedback.classList.toggle('alert-danger', state === 'error');
+        feedback.classList.toggle('alert-light', state !== 'error');
+        feedback.setAttribute('role', state === 'error' ? 'alert' : 'status');
+        feedback.replaceChildren(document.createTextNode(state === 'error'
+            ? 'Unable to load this item. Please try again. ' : 'Loading details…'));
+        if (state === 'error') {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-outline-danger btn-sm';
+            button.textContent = 'Try again';
+            button.addEventListener('click', retry);
+            feedback.append(button);
+        }
+        if (restoreFocus && modal.classList.contains('show')) {
+            modal.querySelector('.nav-link.active').focus();
+        }
+    }
+
+    /** @brief Switch nested editors after transitions and restore the parent even when Escape closes the child. */
+    function showChildEditor(parentSelector, childSelector) {
+        const parent = document.querySelector(parentSelector);
+        const child = document.querySelector(childSelector);
+        $(child).one('hidden.bs.modal', function () {
+            bootstrap.Modal.getOrCreateInstance(parent).show();
+        });
+        $(parent).one('hidden.bs.modal', function () {
+            bootstrap.Modal.getOrCreateInstance(child).show();
+        });
+        bootstrap.Modal.getOrCreateInstance(parent).hide();
+    }
+
+    window.portalUI = Object.freeze({parseBooleanField, readAccountFieldValue, setAccountName,
+        resetEditorTabs, setEditorState, showChildEditor});
 
     /** @brief Configure shared table controls before page-specific initialization. */
     function configureTables() {
