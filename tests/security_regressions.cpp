@@ -13,6 +13,10 @@
 #include <iostream>
 #include <algorithm>
 #include <stdexcept>
+#include <filesystem>
+#include <fstream>
+#include <boost/property_tree/info_parser.hpp>
+#include <sys/stat.h>
 
 using namespace Mantids30;
 using namespace Mantids30::Protocol::HTTP;
@@ -884,6 +888,11 @@ static void testResourceHistory(Fixture &f)
         require(history.at("latest").as_object().at("processId").is_number(), "Resource endpoint omitted native process measurements");
         require(history.at("latest").as_object().at("processCpuPercent").is_null(), "First resource sample fabricated a CPU rate");
     }
+    const auto originalConfig = Globals::pConfig;
+    Globals::pConfig.put("ResourceMonitor.Enabled", false);
+    require(MonitoringEndpoints::getResourceHistory(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_503_SERVICE_UNAVAILABLE,
+            "Disabled resource monitoring was exposed as available");
+    Globals::pConfig = originalConfig;
     for (const auto &invalid : {boost::json::value(nullptr), boost::json::value(3), boost::json::value("5s"), boost::json::value("")})
     {
         input = boost::json::object{{"resolution", invalid}};
@@ -1494,6 +1503,189 @@ static void testApplicationURLVariables(Fixture &f)
     Globals::pConfig = originalConfig;
 }
 
+/** @brief Exercise managed includes, strict saves, restart tracking and API authorization. */
+static void testGlobalSettings(Fixture &f)
+{
+    namespace fs = std::filesystem;
+    char directoryTemplate[] = "/tmp/ufastauthd3-settings-XXXXXX";
+    const auto directory = mkdtemp(directoryTemplate);
+    require(directory != nullptr, "Create isolated global configuration directory");
+    const fs::path root(directory);
+    const auto file = (root / "ufastauthd3.conf").string();
+    const auto generated = root / "global-settings.generated.conf";
+    std::ofstream(file) << "AppVars { DeploymentValue untouched }\n"
+                         "UserInfo { DisplayFormat \"{{FIRSTNAME}} - {{USERNAME}}\" }\n"
+                         "ResourceMonitor { SamplesPerSeries 42 }\n";
+    const auto original = Globals::pConfig;
+    GlobalSettings::prepare(file);
+    GlobalSettings::prepare(file);
+    boost::property_tree::ptree config;
+    boost::property_tree::read_info(file, config);
+    require(config.count("GlobalSettings") == 1, "Managed include was duplicated");
+    Globals::globalSettings.initialize(file, config);
+    require(config.get<int>("ResourceMonitor.SamplesPerSeries") == 42, "Existing monitor setting was not imported");
+    const auto initial = Globals::globalSettings.snapshot();
+    require(!initial.at("restartRequired").as_bool(), "Initial settings require a restart");
+    boost::json::object values;
+    for (const auto &entry : initial.at("settings").as_array())
+    {
+        values[entry.at("key").as_string()] = entry.at("value");
+    }
+    const auto initialValues = values;
+    values["ResourceMonitor.SamplesPerSeries"] = 57;
+    values["ResourceMonitor.Enabled"] = false;
+    values["UserInfo.DisplayFormat"] = "Quoted \"name\" \\ {{USERNAME}} – user";
+    boost::json::value update = boost::json::object{{"revision", initial.at("revision")}, {"values", values}};
+    const auto changed = Globals::globalSettings.update(update);
+    require(changed.at("restartRequired").as_bool(), "Saved settings did not mark restart pending");
+    require(config.get<int>("ResourceMonitor.SamplesPerSeries") == 42, "Save changed running configuration");
+    struct stat mode{};
+    require(stat(generated.c_str(), &mode) == 0 && (mode.st_mode & 0777) == 0600, "Generated configuration is not private");
+    boost::property_tree::ptree persisted;
+    boost::property_tree::read_info(generated.string(), persisted);
+    require(!persisted.get_child_optional("AppVars") && persisted.size() == 1, "Generated configuration contains deployment variables");
+    require(persisted.get<std::string>("GlobalSettings.UserInfo.DisplayFormat") == values.at("UserInfo.DisplayFormat").as_string(),
+            "Display format did not round-trip INFO quoting and Unicode");
+    try
+    {
+        Globals::globalSettings.update(update);
+        require(false, "Stale settings update was accepted");
+    }
+    catch (const std::logic_error &)
+    {
+    }
+    update.as_object()["revision"] = changed.at("revision");
+    for (const auto &invalid : {boost::json::value(0), boost::json::value(3001), boost::json::value(1.5),
+                               boost::json::value("50"), boost::json::value(true), boost::json::value(nullptr)})
+    {
+        update.at("values").as_object()["ResourceMonitor.SamplesPerSeries"] = invalid;
+        try
+        {
+            Globals::globalSettings.update(update);
+            require(false, "Invalid monitor setting was accepted");
+        }
+        catch (const std::invalid_argument &)
+        {
+        }
+    }
+    update.at("values").as_object() = values;
+    update.at("values").as_object()["AppVars.DeploymentValue"] = "changed";
+    try
+    {
+        Globals::globalSettings.update(update);
+        require(false, "AppVars were accepted by global settings");
+    }
+    catch (const std::invalid_argument &)
+    {
+    }
+    update.at("values").as_object() = values;
+    for (const auto &invalid : {std::string(""), std::string(513, 'x'), std::string("line\nbreak"), std::string("null\0byte", 9)})
+    {
+        update.at("values").as_object()["UserInfo.DisplayFormat"] = invalid;
+        try
+        {
+            Globals::globalSettings.update(update);
+            require(false, "Invalid display format was accepted");
+        }
+        catch (const std::invalid_argument &)
+        {
+        }
+    }
+    update.at("values").as_object() = values;
+    const auto beforeFailure = Globals::globalSettings.snapshot();
+    fs::rename(root, root.string() + "-unavailable");
+    bool writeFailed = false;
+    try
+    {
+        Globals::globalSettings.update(update);
+    }
+    catch (const std::runtime_error &)
+    {
+        writeFailed = true;
+    }
+    require(writeFailed, "Write to an unavailable configuration directory succeeded");
+    fs::rename(root.string() + "-unavailable", root);
+    require(Globals::globalSettings.snapshot() == beforeFailure, "Failed write changed saved values or revision");
+    // Reverting to startup values must remove the restart warning.
+    update.at("values").as_object() = initialValues;
+    require(!Globals::globalSettings.update(update).at("restartRequired").as_bool(), "Reverting settings left restart pending");
+    update.as_object()["revision"] = Globals::globalSettings.snapshot().at("revision");
+    update.at("values").as_object() = values;
+    Globals::globalSettings.update(update);
+    boost::property_tree::ptree reloaded;
+    boost::property_tree::read_info(file, reloaded);
+    GlobalSettings afterRestart;
+    afterRestart.initialize(file, reloaded);
+    require(reloaded.get<int>("ResourceMonitor.SamplesPerSeries") == 57 && !reloaded.get<bool>("ResourceMonitor.Enabled"),
+            "Restart failed to apply saved settings over original configuration");
+    require(reloaded.get<std::string>("AppVars.DeploymentValue") == "untouched", "Startup changed AppVars");
+    require(!afterRestart.snapshot().at("restartRequired").as_bool(), "Restart retained pending status");
+    try
+    {
+        afterRestart.update(update);
+        require(false, "An editor from the previous process generation was accepted");
+    }
+    catch (const std::logic_error &)
+    {
+    }
+    const fs::path relocated(root.string() + "-relocated");
+    fs::copy(root, relocated, fs::copy_options::recursive);
+    const auto relocatedFile = (relocated / "ufastauthd3.conf").string();
+    GlobalSettings::prepare(relocatedFile);
+    boost::property_tree::ptree relocatedConfig;
+    boost::property_tree::read_info(relocatedFile, relocatedConfig);
+    require(relocatedConfig.count("GlobalSettings") == 1 &&
+        relocatedConfig.get<int>("GlobalSettings.ResourceMonitor.SamplesPerSeries") == 57,
+        "Relocated configuration lost or duplicated managed settings");
+    fs::remove_all(relocated);
+
+
+    auto endpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(endpoints);
+    HTTPv1_Base::Request http;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    request.explicitInputJSON = &update;
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    int restarts = 0;
+    Globals::globalSettings.setRestartHandler([&restarts] { ++restarts; });
+    for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{
+        {Method::GET, "getGlobalSettings"}, {Method::PUT, "updateGlobalSettings"}, {Method::POST, "restartService"}})
+    {
+        const std::set<std::string> scopes{method == Method::GET ? "CONFIG_READ" : "CONFIG_WRITE"};
+        APIReturn response;
+        require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, {}, &response) ==
+            Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Anonymous global settings access accepted");
+        const std::set<std::string> wrongScope{method == Method::GET ? "CONFIG_WRITE" : "CONFIG_READ"};
+        require(endpoints->handleEndpoint(method, endpoint, request, wrongScope, false, authenticated, &response) ==
+            Endpoints::HandleResult::INVALID_SCOPE, "Global settings access with wrong scope accepted");
+        if (method == Method::PUT)
+        {
+            update.as_object()["revision"] = Globals::globalSettings.snapshot().at("revision");
+        }
+        if (method == Method::POST)
+        {
+            update = boost::json::object{{"confirm", false}};
+            require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, authenticated, &response) ==
+                Endpoints::HandleResult::SUCCESS, "Dispatch unconfirmed restart");
+            require(response.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST && restarts == 0,
+                    "Unconfirmed restart was scheduled");
+            update = boost::json::object{{"confirm", true}};
+        }
+        require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, authenticated, &response) ==
+            Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized global settings operation failed: " + endpoint);
+    }
+    require(restarts == 1 && !Globals::globalSettings.requestRestart(), "Multiple restarts were queued");
+    Globals::globalSettings.restartFailed();
+    Globals::globalSettings.setRestartHandler(nullptr);
+    fs::remove_all(root);
+    Globals::pConfig = original;
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -1518,6 +1710,7 @@ int main()
         testDefaultIAMIcons(*fixture);
         testAccountDeletion(*fixture);
         testApplicationURLVariables(*fixture);
+        testGlobalSettings(*fixture);
         // Keep this independent legacy fixture alive for its background collectors as well.
         auto *legacyFixture = new Fixture(true);
         require(legacyFixture->identity->accounts->doesAccountExist("legacy-uuid") &&
