@@ -680,6 +680,8 @@ def check_login(browser, screenshots):
     page.wait_for_load_state('networkidle')
     assert page.locator('#appDescription').inner_text() == 'Workspace'
     assert page.locator('#version').inner_text() == '3.0'
+    assert page.get_by_label('Username', exact=True).get_attribute('placeholder') == 'Please enter your username'
+    assert page.locator('#message').is_hidden(), 'Username prompt is duplicated outside the field'
     assert_fits(page, 'Sign in')
     if screenshots:
         page.screenshot(path=str(screenshots / 'login-desktop.png'), full_page=True)
@@ -689,7 +691,11 @@ def check_login(browser, screenshots):
     page.wait_for_function("document.querySelector('#message').classList.contains('is-error')")
     assert page.get_by_label('Username', exact=True).is_visible(), 'Failed sign-in lookup left no retry form'
     page.get_by_role('button', name='Continue', exact=True).click()
-    page.get_by_label('Account password', exact=True).fill('wrong-password')
+    password = page.get_by_label('Account password', exact=True)
+    password.wait_for(state='visible')
+    assert password.get_attribute('placeholder') == 'Please enter your Account password'
+    assert page.locator('#message').is_hidden(), 'Password prompt is duplicated outside the field'
+    password.fill('wrong-password')
     page.locator('#genericPasswordForm').get_by_role('button', name='Show password').click()
     assert page.get_by_label('Account password', exact=True).get_attribute('type') == 'text'
     page.locator('#genericPasswordForm').get_by_role('button', name='Hide password').click()
@@ -702,6 +708,13 @@ def check_login(browser, screenshots):
         page.set_viewport_size({'width': width, 'height': height})
         assert_fits(page, f'Sign in at {width}px')
         assert page.evaluate("getComputedStyle(document.body).overflowY !== 'hidden'")
+    page.evaluate('''() => {
+        currentSlot = {details: {description: 'Authenticator code', passwordFunction: 5}};
+        showNextSlot();
+    }''')
+    assert page.get_by_label('Authenticator code', exact=True).get_attribute('placeholder') == 'Please enter your Authenticator code'
+    assert page.locator('#message').is_hidden(), 'OTP prompt is duplicated outside the field'
+    assert_fits(page, 'OTP entry prompt')
     page.evaluate("hideAllScreens(); updateTextMessage('Set up your authenticator'); document.querySelector('#changeOtpScreen').classList.remove('d-none')")
     assert page.locator('#changeOtpVerificationCode').get_attribute('inputmode') == 'numeric'
     page.locator('#changeOtpCancelBtn').scroll_into_view_if_needed()
@@ -711,6 +724,68 @@ def check_login(browser, screenshots):
     assert not state['errors'], '\n'.join(state['errors'])
     context.close()
     print('PASS: sign-in, credential failure feedback, and scrollable mobile MFA')
+
+
+def check_login_branding(browser, screenshots):
+    """Verify centered application branding, independent images, fallbacks and safe text."""
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+    state = install_routes(context, 'login')
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    source = (WEB.parents[2] / 'src/IdentityManager/iam_default_icons.h').read_text()
+    chunks = re.search(r'char USER\[\] =\s*(.*?);\n', source, re.S).group(1)
+    image = ''.join(re.findall(r'"([^"]*)"', chunks))
+    broken = 'data:image/png;base64,YmFk'
+    for label, branding, has_icon, has_logo in [
+        ('both', {'icon': image, 'logo': image}, True, True),
+        ('icon', {'icon': image}, True, False),
+        ('logo', {'logo': image}, False, True),
+        ('neither', {}, False, False),
+        ('invalid', {'icon': 'javascript:alert(1)', 'logo': 'https://invalid.test/logo.svg'}, False, False),
+        ('broken', {'icon': broken, 'logo': broken}, True, False),
+    ]:
+        state['responses']['getApplicationLoginPublicData'] = {
+            'mode': 'DOMAIN', 'app': {'name': 'APP_WORKSPACE_INTERNAL', 'description': 'Your shared workspace',
+                                     'branding': branding, 'session': {'useSessionCookiesByDefault': True}}}
+        page.goto('http://portal.test/?app=Workspace')
+        page.wait_for_load_state('networkidle')
+        assert page.locator('.login-introduction').count() == 0
+        assert page.locator('#appDescription').inner_text() == 'Your shared workspace'
+        assert page.title() == 'Your shared workspace · Sign in'
+        assert 'APP_WORKSPACE_INTERNAL' not in page.locator('body').inner_text()
+        assert page.locator('#applicationLoginLogo').get_attribute('alt') == 'Your shared workspace logo'
+        assert page.locator('#applicationLoginIcon').is_visible() == has_icon, label
+        assert page.locator('#applicationLoginLogo').is_visible() == has_logo, label
+        assert page.locator('#loginBrandMark').is_visible() != has_logo, label
+        if has_logo:
+            assert page.locator('#applicationLoginLogo').evaluate('(image) => image.naturalWidth > 0')
+        if label == 'both':
+            icon = page.locator('#applicationLoginIcon').bounding_box()
+            name = page.locator('#appDescription').bounding_box()
+            assert icon['x'] + icon['width'] <= name['x'], 'Icon does not precede the application name'
+        for width, height in [(1440, 1000), (390, 844), (320, 480)]:
+            page.set_viewport_size({'width': width, 'height': height})
+            assert_fits(page, f'Login branding {label} at {width}px')
+            box = page.locator('.login-form-container').bounding_box()
+            assert abs(box['x'] + box['width'] / 2 - width / 2) < 2
+            if box['height'] + 80 < height:
+                assert abs(box['y'] + box['height'] / 2 - height / 2) < 2
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        if screenshots and label in ('both', 'neither'):
+            page.screenshot(path=str(screenshots / f'login-branding-{label}.png'), full_page=True)
+
+    # Application-controlled strings must remain text, including long identifiers.
+    page.evaluate('''() => renderLoginBranding({name: 'APP_WORKSPACE_INTERNAL',
+        description: '<img src=x onerror=alert(1)>' + 'long'.repeat(40), branding: {}})''')
+    assert page.locator('#appDescription img').count() == 0
+    page.set_viewport_size({'width': 320, 'height': 480})
+    assert_fits(page, 'Long application identity')
+    page.evaluate("renderLoginBranding({name: 'APP_WORKSPACE_INTERNAL', branding: {}})")
+    assert page.locator('#appDescription').inner_text() == 'Application'
+    assert page.title() == 'Application · Sign in'
+    assert not state['errors'], '\n'.join(state['errors'])
+    context.close()
+    print('PASS: centered login, application icon and logo, image fallbacks and safe branding text')
 
 
 def check_admin_dashboard(browser, screenshots):
@@ -1014,6 +1089,7 @@ def main():
             check_admin_logs(browser, args.screenshots)
             check_portal(browser, 'user', args.screenshots)
             check_login(browser, args.screenshots)
+            check_login_branding(browser, args.screenshots)
             check_session_initialization(browser)
         finally:
             browser.close()
