@@ -93,7 +93,9 @@ include to the new absolute path at startup.
 
 The generated file contains a dedicated `GlobalSettings` subtree. At startup,
 validated settings from this subtree override their original paths in the loaded
-configuration. The original values seed the generated file on first use.
+configuration. Legacy values at the original paths seed the generated file on first use.
+The supplied manual configuration omits these managed settings; missing values
+receive the defaults defined by Global settings.
 `AppVars`, backend paths, TLS credentials and listener settings stay in the manual
 configuration and are never exposed by this editor.
 
@@ -537,14 +539,17 @@ JWT {
 
 #### Session Timeouts
 
+`LoginPortal.AuthenticationTimeout` is managed in **Settings → Global settings →
+Authentication** (default 300 seconds). It is not set in `web_portal_login.conf`.
+The IAM session timeout remains a deployment setting in that file:
+
 ```ini
-AuthenticationTimeout 150
 IAMTokenTimeout 2592000
 ```
 
 | Parameter | Description | Default | Unit |
 |-----------|-------------|---------|------|
-| `AuthenticationTimeout` | Duration of the authentication intermediary token | `150` | Seconds |
+| `AuthenticationTimeout` | Duration of the authentication intermediary token; managed in Global settings | `300` | Seconds |
 | `IAMTokenTimeout` | Duration of the IAM session token (user login session) | `2592000` | Seconds (30 days) |
 
 #### Registration Settings
