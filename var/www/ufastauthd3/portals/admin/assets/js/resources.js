@@ -243,12 +243,15 @@ async function resourceRefresh() {
             return;
         }
         if (history?.resolution !== resolution || !Array.isArray(history.samples)
-            || history.intervalSeconds !== resourceDashboard.intervals[resolution]
+            || !Number.isInteger(history.intervalSeconds) || history.intervalSeconds < 1 || history.intervalSeconds > 86400
             || typeof history.running !== "boolean" || !Number.isInteger(history.capacity) || history.capacity < 1
             || !(history.latest === null || (history.latest && Number.isFinite(history.latest.timestamp)))
             || !history.samples.every(sample => sample && Number.isFinite(sample.timestamp))) {
             throw new Error("Incomplete resource history");
         }
+        resourceDashboard.intervals[resolution] = history.intervalSeconds;
+        const option = document.querySelector(`#resource-resolution option[value="${resolution}"]`);
+        option.textContent = `${{"3s": "Fast", "1m": "Medium", "60m": "Long"}[resolution]} · ${history.intervalSeconds} s`;
         resourceRender({components: {daemon: {...history, available: true}}});
         root.classList.remove("resource-stale");
         feedback.hidden = true;
@@ -264,6 +267,7 @@ async function resourceRefresh() {
         root.classList.add("resource-stale");
         feedback.textContent = resourceDashboard.denied
             ? "Performance access requires configuration read permission (CONFIG_READ)."
+            : error.responseJSON?.error === "resources_disabled" ? error.responseJSON.message
             : "Measurements could not be updated. Displayed data may be out of date. Retrying automatically; use Refresh to try now.";
         feedback.hidden = false;
         document.getElementById("resource-message").textContent = "Live measurements unavailable.";

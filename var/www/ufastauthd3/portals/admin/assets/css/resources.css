@@ -2,7 +2,7 @@
 .resource-dashboard { margin-top: 1.5rem; }
 .resource-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .resource-heading h2 { margin-bottom: .3rem; }
-.resource-heading label { display: flex; align-items: center; gap: .75rem; font-weight: 600; }
+.resource-heading label { max-width: 100%; flex-wrap: wrap; display: flex; align-items: center; gap: .75rem; font-weight: 600; }
 .resource-heading select { width: auto; min-width: 7rem; }
 .resource-note, .resource-readout, .resource-samples { color: var(--bs-secondary-color, #526275); font-size: .8rem; }
 .resource-note { margin: .8rem 0 1rem; }
