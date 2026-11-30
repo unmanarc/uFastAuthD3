@@ -34,6 +34,7 @@ void AdminPortal_Endpoints_Accounts::addEndpoints_Accounts(const std::shared_ptr
     endpoints->addEndpoint(HTTP::Method::POST, "createAccount", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &createAccount);
     endpoints->addEndpoint(HTTP::Method::GET, "getAccountDisplayName", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_READ"}, nullptr, &getAccountDisplayName);
     endpoints->addEndpoint(HTTP::Method::GET, "searchAccounts", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_READ"}, nullptr, &searchAccounts);
+    endpoints->addEndpoint(HTTP::Method::POST, "confirmAccount", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &confirmAccount);
     endpoints->addEndpoint(HTTP::Method::GET, "getAccountDetailFieldsValues", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_READ"}, nullptr, &getAccountDetailFieldsValues);
     endpoints->addEndpoint(HTTP::Method::PUT, "updateAccountDetailFieldsValues", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &updateAccountDetailFieldsValues);
     endpoints->addEndpoint(HTTP::Method::GET, "getAccountFlags", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_READ"}, nullptr, &getAccountFlags);
@@ -80,6 +81,26 @@ AdminPortal_Endpoints_Accounts::APIReturn AdminPortal_Endpoints_Accounts::extend
 
     LOG_APP->log2(__func__, request.jwtToken->getSubject(), authClientDetails.ipAddress, Logs::LogLevel::INFO,
                   "Inactivity extension saved for account '%s', validUntil=%lld.", accountUUID.c_str(), static_cast<long long>(validUntil));
+    return {};
+}
+
+APIReturn AdminPortal_Endpoints_Accounts::confirmAccount(void *, const RequestContext &request, ClientDetails &client)
+{
+    const std::string account(DataFormat::JSON::ASSTRING(*request.inputJSON, "accountUUID", ""));
+    auto *identity = Globals::getIdentityManager();
+    if (account.empty() || !identity->accounts->doesAccountExist(account))
+    {
+        return {Status::Code::S_404_NOT_FOUND, "not_found", "Account does not exist."};
+    }
+    if (identity->accounts->getAccountFlags(account).confirmed)
+    {
+        return {};
+    }
+    const auto token = identity->authController->getAccountConfirmationToken(account);
+    if (token.empty() || !identity->accounts->confirmAccount(client, request.jwtToken->getSubject(), account, token))
+    {
+        return {Status::Code::S_500_INTERNAL_SERVER_ERROR, "confirmation_failed", "The account could not be confirmed."};
+    }
     return {};
 }
 

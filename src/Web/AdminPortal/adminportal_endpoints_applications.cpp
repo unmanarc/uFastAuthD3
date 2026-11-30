@@ -115,6 +115,11 @@ APIReturn AdminPortal_Endpoints_Applications::addApplication(void *context, cons
     IdentityManager::Applications::ApplicationAttributes attribs;
     attribs.fromJSON(DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "applicationAttributes"));
 
+    if (!attribs.defaultRegistrationRole.empty())
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_role", "Create the application and its roles before selecting a default registration role."};
+    }
+
     // Attempt to create the new application
     if (!Globals::getIdentityManager()->applications->createApplication(authClientDetails,
                                                                         request.jwtToken->getSubject(),
@@ -210,6 +215,12 @@ APIReturn AdminPortal_Endpoints_Applications::getApplicationInfo(void *context, 
         DataFormat::JSON::ARRAY_APPEND(activities, jActivity);
     }
 
+    boost::json::array registrationRoles;
+    for (const auto &role : Globals::getIdentityManager()->applicationRoles->getApplicationRolesList(appName))
+    {
+        registrationRoles.push_back(boost::json::value(role.id));
+    }
+
     return boost::json::value{
         {"branding",              Globals::getIdentityManager()->applications->getApplicationBranding(appName).value_or(ApplicationBranding{}).toJSON()},
         {"loginFlow",             getLoginFlowDetails(appName)},
@@ -220,6 +231,7 @@ APIReturn AdminPortal_Endpoints_Applications::getApplicationInfo(void *context, 
         {"activities",            activities},
         {"details",               boost::json::object{
             {"description", Globals::getIdentityManager()->applications->getApplicationDescription(appName)},
+            {"registrationRoles", registrationRoles},
         }},
     };
 }
@@ -259,6 +271,12 @@ APIReturn AdminPortal_Endpoints_Applications::updateApplicationDetails(void *con
     if (appName.empty())
     {
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_request", "Application Name is Empty"};
+    }
+
+    if (!attribs.defaultRegistrationRole.empty() &&
+        !Globals::getIdentityManager()->applicationRoles->doesRoleExist(appName, attribs.defaultRegistrationRole))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_role", "Select an existing role from this application."};
     }
 
     if (!Globals::getIdentityManager()->applications->updateApplicationAttributes(authClientDetails, request.jwtToken->getSubject(), appName, attribs))

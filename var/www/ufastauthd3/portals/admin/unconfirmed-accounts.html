@@ -1,0 +1,20 @@
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
+
+<div class="directory-panel">
+    <div class="d-flex justify-content-end mb-3">
+        <button type="button" id="confirmSelectedAccounts" class="btn btn-primary" disabled>Confirm selected accounts</button>
+    </div>
+    <p id="confirmationStatus" role="status" aria-live="polite"></p>
+    <table id="unconfirmedAccountsTable" class="table table-striped table-hover">
+        <thead><tr><th scope="col"><input id="selectPendingAccounts" type="checkbox" aria-label="Select accounts on this page"></th>
+            <th scope="col">Display name</th><th scope="col">Created</th><th scope="col">Controls</th></tr></thead>
+        <tbody></tbody>
+    </table>
+</div>
+<script src="assets/js/unconfirmed-accounts.js"></script>
+
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}

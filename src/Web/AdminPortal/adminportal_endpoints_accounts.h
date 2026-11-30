@@ -21,6 +21,8 @@ protected:
     static APIReturn createAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn getAccountDisplayName(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn searchAccounts(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Confirm a pending account without changing any other account flag. */
+    static APIReturn confirmAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn removeAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails);
 
     // Fields:

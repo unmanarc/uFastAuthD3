@@ -81,7 +81,7 @@
                 const body = element('div', '', 'card-body');
                 body.append(element('h2', setting.group, 'h5 mb-3'));
                 if (setting.group === 'Registration') {
-                    body.append(element('p', 'Public self-registration is not implemented yet. These policies are saved for the registration flow; enabling them does not activate registration.', 'text-muted'));
+                    body.append(element('p', 'Allow people to create accounts from the sign-in page. Accounts await administrator approval unless automatic confirmation is enabled.', 'text-muted'));
                 }
                 if (setting.group === 'Resource monitor') {
                     body.append(element('p', 'Sampling intervals control the fast, medium and long histories on the Performance page. Restarting clears the in-memory history.', 'text-muted'));

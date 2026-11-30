@@ -15,6 +15,7 @@
         $("#initializeDefaultsCreate").prop("checked", true);
         $("#syncServiceEnabledCreate").prop("checked", true);
         $("#canUserAutoRegisterCreate").prop("checked", true);
+        $('#enrollOnRegistrationCreate').prop('checked', false);
         $("#appSyncCanRetrieveAppAccountsListCreate").prop("checked", true);
         $("#useEmbeddedInPortalAuthenticationCreate").prop("checked", false);
         $("#allowKeepMeSignedInCreate").prop("checked", false);
@@ -78,6 +79,7 @@
                 applicationAttributes: {
                     canAdminModifyApplicationSecurityContext: $("#canAdminModifyApplicationSecurityContextCreate").is(":checked"),
                     canUserAutoRegister: $("#canUserAutoRegisterCreate").is(":checked"),
+                    enrollOnRegistration: $('#enrollOnRegistrationCreate').is(':checked'),
                     useEmbeddedInPortalAuthentication: $("#useEmbeddedInPortalAuthenticationCreate").is(":checked"),
                     appSyncEnabled: $("#syncServiceEnabledCreate").is(":checked"),
                     appSyncCanRetrieveAppAccountsList: $("#appSyncCanRetrieveAppAccountsListCreate").is(":checked"),
@@ -190,6 +192,11 @@
 
                             <div class="row mb-2">
                                 <div class="col-auto">
+                                    <div class="form-check form-switch mb-3">
+                                        <input class="form-check-input" type="checkbox" id="enrollOnRegistrationCreate">
+                                        <label class="form-check-label" for="enrollOnRegistrationCreate">Enroll new registered accounts automatically</label>
+                                        <div class="form-text">Select a default registration role after creating the application and its roles.</div>
+                                    </div>
                                     <div class="form-check form-switch">
                                         <input class="form-check-input" type="checkbox"
                                             id="canAdminModifyApplicationSecurityContextCreate">

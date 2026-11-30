@@ -40,6 +40,17 @@
         </tr>
 
         <tr>
+            <td align="right"><label for="enrollOnRegistration">Enroll new registered accounts automatically:</label></td>
+            <td><div class="form-check form-switch"><input class="form-check-input" type="checkbox"
+                id="enrollOnRegistration" onchange="displayUpdateFunction()"></div></td>
+        </tr>
+        <tr>
+            <td align="right"><label for="defaultRegistrationRole">Default role for new registered accounts:</label></td>
+            <td><select id="defaultRegistrationRole" class="form-select" onchange="displayUpdateFunction()">
+                <option value="">No additional role</option>
+            </select><small class="text-muted">Granted when this application enrolls a new account.</small></td>
+        </tr>
+        <tr>
             <td align="right" style="white-space: nowrap; width: 1%;">Use Embedded In Portal Authentication: </td>
             <td>
                 <div class="input-group">
@@ -126,6 +137,13 @@
         document.getElementById("description").value = details["description"];
         document.getElementById("newAppKey").value = '';
 
+        document.getElementById("enrollOnRegistration").checked = attributes.enrollOnRegistration ?? false;
+        const registrationRole = document.getElementById('defaultRegistrationRole');
+        registrationRole.replaceChildren(new Option('No additional role', ''));
+        for (const role of details.registrationRoles ?? []) {
+            registrationRole.add(new Option(role, role));
+        }
+        registrationRole.value = attributes.defaultRegistrationRole ?? '';
         document.getElementById("canUserAutoRegister").checked = attributes.canUserAutoRegister ?? false;
         document.getElementById("useEmbeddedInPortalAuthentication").checked = attributes.useEmbeddedInPortalAuthentication ?? false;
         document.getElementById("syncServiceEnabled").checked = attributes.appSyncEnabled ?? false;
@@ -160,6 +178,8 @@
                 description: description,
                 applicationAttributes: {
                     canUserAutoRegister: $("#canUserAutoRegister").is(":checked"),
+                    enrollOnRegistration: $('#enrollOnRegistration').is(':checked'),
+                    defaultRegistrationRole: $('#defaultRegistrationRole').val(),
                     useEmbeddedInPortalAuthentication: $("#useEmbeddedInPortalAuthentication").is(":checked"),
                     appSyncEnabled: $("#syncServiceEnabled").is(":checked"),
                     appSyncCanRetrieveAppAccountsList: $("#appSyncCanRetrieveAppAccountsList").is(":checked"),
