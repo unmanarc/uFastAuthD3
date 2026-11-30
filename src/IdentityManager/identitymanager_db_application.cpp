@@ -1,6 +1,8 @@
 #include <Mantids30/DataFormat/JSON/json_convert.h>
 #include <Mantids30/DataFormat/JSON/json_detail.h>
 #include "identitymanager_db.h"
+#include "globals.h"
+#include <Mantids30/Core/Helpers/propertytree.h>
 #include <Mantids30/Core/Helpers/encoders.h>
 
 
@@ -611,7 +613,7 @@ bool IdentityManager_DB::Applications_DB::removeWebLoginAllowedRedirectURIToAppl
     return result;
 }
 
-std::set<std::string> IdentityManager_DB::Applications_DB::listWebLoginAllowedRedirectURIsFromApplication(std::string_view appName)
+std::set<std::string> IdentityManager_DB::Applications_DB::listWebLoginAllowedRedirectURIsFromApplication(std::string_view appName, bool resolveAppVars)
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
@@ -623,7 +625,7 @@ std::set<std::string> IdentityManager_DB::Applications_DB::listWebLoginAllowedRe
                                                                 {&loginRedirectURI});
     while (i && i->isSuccessful() && i->step())
     {
-        redirectURIs.insert(loginRedirectURI.getValue());
+        redirectURIs.insert(resolveAppVars ? resolveApplicationURL(loginRedirectURI.getValue()) : loginRedirectURI.getValue());
     }
     return redirectURIs;
 }
@@ -641,7 +643,7 @@ bool IdentityManager_DB::Applications_DB::updateWebLoginDefaultRedirectURIForApp
     return result;
 }
 
-std::string IdentityManager_DB::Applications_DB::getWebLoginDefaultRedirectURIForApplication(std::string_view appName)
+std::string IdentityManager_DB::Applications_DB::getWebLoginDefaultRedirectURIForApplication(std::string_view appName, bool resolveAppVars)
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
@@ -650,7 +652,7 @@ std::string IdentityManager_DB::Applications_DB::getWebLoginDefaultRedirectURIFo
                                                   {{":appName", MAKE_VAR(STRING, appName)}},
                                                   {&loginRedirectURI}))
     {
-        return loginRedirectURI.getValue();
+        return resolveAppVars ? resolveApplicationURL(loginRedirectURI.getValue()) : loginRedirectURI.getValue();
     }
     return "";
 }
@@ -676,7 +678,7 @@ bool IdentityManager_DB::Applications_DB::setApplicationWebLoginCallbackURI(cons
 
     return result;
 }
-std::string IdentityManager_DB::Applications_DB::getApplicationCallbackURI(std::string_view appName)
+std::string IdentityManager_DB::Applications_DB::getApplicationCallbackURI(std::string_view appName, bool resolveAppVars)
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
@@ -686,7 +688,7 @@ std::string IdentityManager_DB::Applications_DB::getApplicationCallbackURI(std::
                                                   {{":appName", MAKE_VAR(STRING, appName)}},
                                                   {&callbackURI}))
     {
-        return callbackURI.getValue();
+        return resolveAppVars ? resolveApplicationURL(callbackURI.getValue()) : callbackURI.getValue();
     }
 
     // Return an empty string if no callback URI is found
@@ -718,7 +720,7 @@ bool IdentityManager_DB::Applications_DB::removeWebLoginOriginURLToApplication(c
     return result;
 }
 
-std::set<std::string> IdentityManager_DB::Applications_DB::listWebLoginOriginUrlsFromApplication(std::string_view appName)
+std::set<std::string> IdentityManager_DB::Applications_DB::listWebLoginOriginUrlsFromApplication(std::string_view appName, bool resolveAppVars)
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
@@ -730,7 +732,7 @@ std::set<std::string> IdentityManager_DB::Applications_DB::listWebLoginOriginUrl
                                                                 {&originUrl});
     while (i && i->isSuccessful() && i->step())
     {
-        originUrls.insert(originUrl.getValue());
+        originUrls.insert(resolveAppVars ? resolveApplicationURL(originUrl.getValue()) : originUrl.getValue());
     }
     return originUrls;
 }
@@ -821,4 +823,10 @@ std::string IdentityManager_DB::Applications_DB::getWebLoginJWTValidationKeyForA
         return Core::Helpers::Encoders::decodeFromBase64Obf(validationKey.getValue(), 0x8A376C54D999F187);
     }
     return "";
+}
+
+std::string IdentityManager_DB::resolveApplicationURL(const std::string &url)
+{
+    // Reuse the web builder's substitution semantics; never rewrite the stored template.
+    return PropertyTree::get<std::string>(boost::property_tree::ptree(url), "", Globals::getAppVars());
 }

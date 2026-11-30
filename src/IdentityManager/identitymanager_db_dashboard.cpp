@@ -3,7 +3,10 @@
 
 #include <Mantids30/Core/Memory/a_datetime.h>
 #include <Mantids30/Core/Memory/a_int64.h>
+#include <Mantids30/Core/Memory/a_string.h>
 #include <array>
+#include <boost/algorithm/string/predicate.hpp>
+#include <set>
 
 using namespace Mantids30::Core::Memory;
 
@@ -90,7 +93,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
         WHERE a.accountUUID<>'00000000-0000-4000-8000-000000000000')",
         {"total", "expired", "expiringSoon", "locked", "mustChange"});
 
-    const auto configuration = readCounts(R"(SELECT
+    auto configuration = readCounts(R"(SELECT
         (SELECT COUNT(*) FROM iam.applications),
         (SELECT COUNT(*) FROM iam.authenticationSchemes),
         (SELECT COUNT(*) FROM iam.authenticationSlots),
@@ -107,10 +110,6 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
             JOIN iam.authenticationSchemes s ON s.schemeId=d.f_defaultSchemeId WHERE d.id=1) THEN 0 ELSE 1 END),
         (SELECT COUNT(*) FROM iam.applications a LEFT JOIN iam.applicationsAuthSettings settings ON settings.f_appName=a.appName
             WHERE COALESCE(TRIM(settings.accessTokenSigningKey),'')='' OR COALESCE(TRIM(settings.accessTokenValidationKey),'')=''),
-        (SELECT COUNT(*) FROM iam.applications a WHERE
-            EXISTS (SELECT 1 FROM iam.applicationsWebLoginAllowedRedirectURIs r WHERE r.f_appName=a.appName AND LOWER(r.loginRedirectURI) LIKE 'http://%') OR
-            EXISTS (SELECT 1 FROM iam.applicationsLoginCallbackURI c WHERE c.f_appName=a.appName AND LOWER(c.callbackURI) LIKE 'http://%') OR
-            EXISTS (SELECT 1 FROM iam.applicationsWebLoginOrigins o WHERE o.f_appName=a.appName AND LOWER(o.originUrl) LIKE 'http://%')),
         (SELECT COUNT(*) FROM iam.accounts a WHERE a.isDeleted=0 AND a.isEnabled=1 AND a.isBlocked=0 AND a.isAccountConfirmed=1
             AND (datetime(a.expiration)='1970-01-01 00:00:00' OR datetime(a.expiration)>datetime(:now))
             AND NOT EXISTS (SELECT 1 FROM iam.accountCredentials c WHERE c.f_accountUUID=a.accountUUID)),
@@ -121,7 +120,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
                 AND (c.expiration IS NULL OR datetime(c.expiration)='1970-01-01 00:00:00' OR datetime(c.expiration)>datetime(:now)))))",
         {"applications", "schemes", "slots", "plaintextSlots", "unsaltedSlots", "skippableExpiredSlots",
          "schemesWithoutRequiredSlots", "schemesWithoutRequiredTotp", "missingDefaultScheme", "applicationsMissingKeys",
-         "applicationsWithHttpUrls", "accountsWithoutCredentials", "administratorsWithoutTotp"});
+         "accountsWithoutCredentials", "administratorsWithoutTotp"});
 
     // Status 0 is a completed credential check; 100 and 113 are valid credentials
     // that need renewal. Neither is counted as a failed authentication attempt.
@@ -136,6 +135,33 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
     if (!accounts || !sessions || !credentials || !configuration || !activity)
     {
         return std::nullopt;
+    }
+
+    {
+        // Inspect resolved URL values so HTTP origins hidden behind AppVars are still counted.
+        Abstract::STRING urlApplication, applicationURL;
+        const auto urls = m_sqlConnector->qSelect(
+            "SELECT f_appName, loginRedirectURI FROM iam.applicationsWebLoginAllowedRedirectURIs "
+            "UNION ALL SELECT f_appName, callbackURI FROM iam.applicationsLoginCallbackURI "
+            "UNION ALL SELECT f_appName, originUrl FROM iam.applicationsWebLoginOrigins;",
+            {}, {&urlApplication, &applicationURL});
+        if (!urls || !urls->isSuccessful())
+        {
+            return std::nullopt;
+        }
+        std::set<std::string> applicationsWithHttpUrls;
+        while (urls->step())
+        {
+            if (boost::istarts_with(resolveApplicationURL(applicationURL.getValue()), "http://"))
+            {
+                applicationsWithHttpUrls.insert(urlApplication.getValue());
+            }
+        }
+        if (!urls->isSuccessful())
+        {
+            return std::nullopt;
+        }
+        (*configuration)["applicationsWithHttpUrls"] = static_cast<uint64_t>(applicationsWithHttpUrls.size());
     }
 
     // Keep the chart bounded to seven calendar days, including zero-activity days.

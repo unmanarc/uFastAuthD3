@@ -398,19 +398,23 @@ public:
         // Redirect URIs
         bool addWebLoginAllowedRedirectURIToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view loginRedirectURI) override;
         bool removeWebLoginAllowedRedirectURIToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view loginRedirectURI) override;
-        std::set<std::string> listWebLoginAllowedRedirectURIsFromApplication(std::string_view appName) override;
+        /** @brief Read allowed redirects, resolving AppVars unless raw templates are requested. */
+        std::set<std::string> listWebLoginAllowedRedirectURIsFromApplication(std::string_view appName, bool resolveAppVars = true) override;
         bool updateWebLoginDefaultRedirectURIForApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName,
                                                             std::string_view loginRedirectURI) override;
-        std::string getWebLoginDefaultRedirectURIForApplication(std::string_view appName) override;
+        /** @brief Read the default redirect, resolving AppVars unless a raw template is requested. */
+        std::string getWebLoginDefaultRedirectURIForApplication(std::string_view appName, bool resolveAppVars = true) override;
 
         // Callback URI
         bool setApplicationWebLoginCallbackURI(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view callbackURI) override;
-        std::string getApplicationCallbackURI(std::string_view appName) override;
+        /** @brief Read the callback URL, resolving AppVars unless a raw template is requested. */
+        std::string getApplicationCallbackURI(std::string_view appName, bool resolveAppVars = true) override;
 
         // Origin URLs
         bool addWebLoginOriginURLToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view originUrl) override;
         bool removeWebLoginOriginURLToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view originUrl) override;
-        std::set<std::string> listWebLoginOriginUrlsFromApplication(std::string_view appName) override;
+        /** @brief Read allowed origins, resolving AppVars unless raw templates are requested. */
+        std::set<std::string> listWebLoginOriginUrlsFromApplication(std::string_view appName, bool resolveAppVars = true) override;
 
         // JWT Token Config
         bool updateAuthSettingsForApplication(const ClientDetails &clientDetails, std::string_view performedBy, const ApplicationAuthSettings &tokenInfo) override;
@@ -431,6 +435,9 @@ public:
     void clearSQLErrorList();
 
 private:
+    /** @brief Expand AppVars only in application URL values, preserving literal URLs. */
+    static std::string resolveApplicationURL(const std::string &url);
+
     std::list<std::string> m_sqlErrorList;
     Mantids30::DB::Common::SQLConnector *m_sqlConnector;
 };

@@ -176,7 +176,7 @@ bool AuthStorageImpl::createAuth()
         const char *url;
     };
 
-    // Define the list of apps to initialize
+    // Persist URL templates so deployment changes are resolved from AppVars at read time.
     const std::vector<AppConfig> appsToInitialize = {{IAM_ADMPORTAL_APPNAME, IAM_ADMPORTAL_DESCRIPTION, IAM_ADMPORTAL_URL},
                                                      {IAM_USRPORTAL_APPNAME, IAM_USRPORTAL_DESCRIPTION, IAM_USRPORTAL_URL},
                                                      {IAM_LOGINPORTAL_APPNAME, IAM_LOGINPORTAL_DESCRIPTION, IAM_LOGINPORTAL_URL}};

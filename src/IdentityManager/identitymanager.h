@@ -612,19 +612,23 @@ public:
         virtual bool addWebLoginAllowedRedirectURIToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view loginRedirectURI) = 0;
         virtual bool removeWebLoginAllowedRedirectURIToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view loginRedirectURI)
             = 0;
-        virtual std::set<std::string> listWebLoginAllowedRedirectURIsFromApplication(std::string_view appName) = 0;
+        /** @brief Read allowed redirects, resolving AppVars unless raw templates are requested. */
+        virtual std::set<std::string> listWebLoginAllowedRedirectURIsFromApplication(std::string_view appName, bool resolveAppVars = true) = 0;
 
         virtual bool updateWebLoginDefaultRedirectURIForApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view loginRedirectURI)
             = 0;
-        virtual std::string getWebLoginDefaultRedirectURIForApplication(std::string_view appName) = 0;
+        /** @brief Read the default redirect, resolving AppVars unless a raw template is requested. */
+        virtual std::string getWebLoginDefaultRedirectURIForApplication(std::string_view appName, bool resolveAppVars = true) = 0;
 
         virtual bool setApplicationWebLoginCallbackURI(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view callbackURI) = 0;
-        virtual std::string getApplicationCallbackURI(std::string_view appName) = 0;
+        /** @brief Read the callback URL, resolving AppVars unless a raw template is requested. */
+        virtual std::string getApplicationCallbackURI(std::string_view appName, bool resolveAppVars = true) = 0;
 
         // Application admited origin URLS:
         virtual bool addWebLoginOriginURLToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view originUrl) = 0;
         virtual bool removeWebLoginOriginURLToApplication(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view appName, std::string_view originUrl) = 0;
-        virtual std::set<std::string> listWebLoginOriginUrlsFromApplication(std::string_view appName) = 0;
+        /** @brief Read allowed origins, resolving AppVars unless raw templates are requested. */
+        virtual std::set<std::string> listWebLoginOriginUrlsFromApplication(std::string_view appName, bool resolveAppVars = true) = 0;
 
         // A aplication activity can have multiple authentication schemes...
         // by example, some (special) activities can be: transfer_money, edit_details, and so...

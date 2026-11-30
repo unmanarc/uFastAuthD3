@@ -445,8 +445,8 @@ AdminPortal_Endpoints_Applications::APIReturn AdminPortal_Endpoints_Applications
 
 boost::json::value AdminPortal_Endpoints_Applications::getLoginFlowDetails(const std::string &appName)
 {
-    std::set<std::string> webLoginOrigins = Globals::getIdentityManager()->applications->listWebLoginOriginUrlsFromApplication(appName);
-    std::set<std::string> acceptedRedirectURIs = Globals::getIdentityManager()->applications->listWebLoginAllowedRedirectURIsFromApplication(appName);
+    std::set<std::string> webLoginOrigins = Globals::getIdentityManager()->applications->listWebLoginOriginUrlsFromApplication(appName, false);
+    std::set<std::string> acceptedRedirectURIs = Globals::getIdentityManager()->applications->listWebLoginAllowedRedirectURIsFromApplication(appName, false);
 
     boost::json::array loginOrigins{};
     for (const std::string &url : webLoginOrigins)
@@ -461,8 +461,8 @@ boost::json::value AdminPortal_Endpoints_Applications::getLoginFlowDetails(const
     }
 
     return boost::json::object{
-        {"callbackURI", Globals::getIdentityManager()->applications->getApplicationCallbackURI(appName)},
-        {"defaultRedirectURI", Globals::getIdentityManager()->applications->getWebLoginDefaultRedirectURIForApplication(appName)},
+        {"callbackURI", Globals::getIdentityManager()->applications->getApplicationCallbackURI(appName, false)},
+        {"defaultRedirectURI", Globals::getIdentityManager()->applications->getWebLoginDefaultRedirectURIForApplication(appName, false)},
         {"loginOrigins", loginOrigins},
         {"redirectURIs", redirectURIs},
     };
