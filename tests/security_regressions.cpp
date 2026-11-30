@@ -52,7 +52,8 @@ struct Fixture
         Globals::setIdentityManager(identity);
         require(identity->initializeDatabase(), "Initialize schema");
         exec("INSERT INTO iam.accounts(accountUUID,expiration,isAdmin,isEnabled,isBlocked,isAccountConfirmed) VALUES('user-uuid','9999-12-31 23:59:59',0,1,0,1)");
-        exec("INSERT INTO iam.accountDetailFields(fieldName,fieldDescription,isLoginIdentifier,orderPriority) VALUES('USERNAME','Login',1,0)");
+        require(identity->accounts->createAccountDetailFieldGroup(client, "user-uuid", "Test fields"), "Create fixture field group");
+        exec("INSERT INTO iam.accountDetailFields(fieldName,fieldDescription,isLoginIdentifier,orderPriority,f_groupName) VALUES('USERNAME','Login',1,0,'Test fields')");
         exec("INSERT INTO iam.accountDetailValues(f_accountUUID,f_fieldName,value) VALUES('user-uuid','USERNAME','alice')");
         for (const std::string app : {"A", "B", IAM_LOGINPORTAL_APPNAME})
         {
@@ -589,6 +590,7 @@ static void testApplicationBranding(Fixture &f)
 static void testAccountFieldDirectory(Fixture &f)
 {
     AccountDetailField field;
+    field.groupName = "Test fields";
     field.description = "Directory properties";
     field.fieldType = "EMAIL";
     field.isUnique = true;
@@ -599,6 +601,7 @@ static void testAccountFieldDirectory(Fixture &f)
     };
     require(f.identity->accounts->createAccountDetailField(f.client, "user-uuid", "BADGE_FLAGS", field), "Create directory field");
     AccountDetailField minimal;
+    minimal.groupName = "Test fields";
     minimal.description = "No extended properties";
     require(f.identity->accounts->createAccountDetailField(f.client, "user-uuid", "BADGE_MINIMAL", minimal), "Create minimal directory field");
 
@@ -1139,6 +1142,180 @@ static void testAccountImages(Fixture &f)
         f.identity->accounts->getAccountDetailFieldValues("user-uuid").at("PROFILE_IMAGE").value.value_or("").empty(), "Photo removal failed");
 }
 
+/** @brief Verify real group foreign keys, independent ordering, cascade rollback, and editor output. */
+static void testAccountFieldGroups(Fixture &f)
+{
+    auto *accounts = f.identity->accounts;
+    require(accounts->createAccountDetailFieldGroup(f.client, "user-uuid", "Personal details"), "Create personal group");
+    require(accounts->createAccountDetailFieldGroup(f.client, "user-uuid", "Contact Details"), "Create contact group");
+    require(!accounts->createAccountDetailFieldGroup(f.client, "user-uuid", "Personal details"), "Duplicate group accepted");
+    for (const std::string &name : std::vector<std::string>{"", " ", " Leading space", "Line\nbreak", std::string(257, 'x')})
+    {
+        require(!accounts->createAccountDetailFieldGroup(f.client, "user-uuid", name), "Invalid group name accepted");
+    }
+    const auto relevantGroups = [&]() {
+        auto all = accounts->listAccountDetailFieldGroups();
+        require(all.has_value(), "Read field groups");
+        std::vector<AccountDetailFieldGroup> relevant;
+        std::copy_if(all->begin(), all->end(), std::back_inserter(relevant), [](const AccountDetailFieldGroup &group) {
+            return group.groupName == "Personal details" || group.groupName == "Contact Details";
+        });
+        return relevant;
+    };
+    const auto groups = relevantGroups();
+    require(groups.size() == 2 && groups.at(0).groupName == "Personal details" &&
+        groups.at(0).orderPriority < groups.at(1).orderPriority, "Groups did not retain their creation order");
+
+    AccountDetailField field;
+    field.groupName = "Test fields";
+    field.description = "Grouped account detail";
+    field.groupName = "Personal details";
+    field.extendedAttributes = boost::json::object{
+        {"security", boost::json::object{{"canUserEdit", true}, {"canUserView", true}}}, {"custom", "preserve this"}
+    };
+    for (const std::string name : {"GROUPED_FIRSTNAME", "GROUPED_LASTNAME"})
+    {
+        require(accounts->createAccountDetailField(f.client, "user-uuid", name, field), "Create personal field");
+    }
+    field.groupName = "Contact Details";
+    require(accounts->createAccountDetailField(f.client, "user-uuid", "GROUPED_EMAIL", field), "Create contact field");
+    f.exec("INSERT INTO iam.accountDetailValues(f_accountUUID,f_fieldName,value) VALUES('user-uuid','GROUPED_FIRSTNAME','Alex'),('user-uuid','GROUPED_LASTNAME','Morgan')");
+    require(!f.sql.qExecuteEx("UPDATE iam.accountDetailFields SET f_groupName='Missing group' WHERE fieldName='GROUPED_FIRSTNAME'"), "Database accepted an invalid foreign key");
+    auto invalid = field;
+    invalid.groupName = "Missing group";
+    require(!accounts->createAccountDetailField(f.client, "user-uuid", "INVALID_GROUP_DETAIL", invalid), "Unknown group accepted on create");
+    require(accounts->updateAccountDetailField(f.client, "user-uuid", "GROUPED_FIRSTNAME", invalid) ==
+        IdentityManager::Accounts::UpdateAccountDetailFieldResult::INVALID_GROUP, "Unknown group accepted on update");
+    const auto first = accounts->getAccountDetailField("GROUPED_FIRSTNAME");
+    const auto last = accounts->getAccountDetailField("GROUPED_LASTNAME");
+    require(first && last && first->groupName == last->groupName && first->groupName == "Personal details", "Names were not associated with the same group");
+    require(!first->extendedAttributes.as_object().contains("groupName"), "Group assignment leaked back into JSON metadata");
+
+    require(accounts->moveAccountDetailFieldGroup(f.client, "user-uuid", "Contact Details", true), "Move contact group up");
+    const auto moved = relevantGroups();
+    require(moved.at(0).groupName == "Contact Details" && moved.at(1).groupName == "Personal details", "Move did not persist group order");
+    require(accounts->getAccountDetailField("GROUPED_FIRSTNAME")->orderPriority == first->orderPriority &&
+        accounts->getAccountDetailField("GROUPED_LASTNAME")->orderPriority == last->orderPriority, "Group move changed field order");
+    auto values = accounts->getAccountDetailFieldValues("user-uuid");
+    require(values.at("GROUPED_EMAIL").groupOrderPriority < values.at("GROUPED_FIRSTNAME").groupOrderPriority, "Editor omitted group order");
+    // Both editors must sort by group priority before each field's priority.
+    for (const bool admin : {false, true})
+    {
+        auto editorEndpoints = std::make_shared<Endpoints>();
+        if (admin)
+        {
+            AdminPortal_Endpoints::addEndpoints(editorEndpoints);
+        }
+        else
+        {
+            UserPortal_Endpoints::addEndpoints(editorEndpoints);
+        }
+        HTTPv1_Base::Request http;
+        JWT::Token actor;
+        actor.setSubject("user-uuid");
+        RequestContext request;
+        request.clientRequest = &http;
+        request.jwtToken = &actor;
+        boost::json::value input = boost::json::object{{"accountUUID", "user-uuid"}};
+        request.explicitInputJSON = &input;
+        Server::WebRESTFul::Security::ReceivedAuth authenticated;
+        authenticated.hasVerifiedJWTAccessTokenCookie = true;
+        APIReturn response;
+        require(editorEndpoints->handleEndpoint(Method::GET, "getAccountDetailFieldsValues", request, {"ACCOUNT_READ"}, false, authenticated, &response) ==
+            Endpoints::HandleResult::SUCCESS && !response.hasError(), "Grouped editor read failed");
+        std::vector<boost::json::value> rows;
+        for (const auto &row : response.responseJSON()->as_array())
+        {
+            if (DataFormat::JSON::ASSTRING(row, "name", "").find("GROUPED_") == 0)
+            {
+                rows.push_back(row);
+            }
+        }
+        require(rows.size() >= 3 && DataFormat::JSON::ASSTRING(rows[0], "name", "") == "GROUPED_EMAIL" &&
+            DataFormat::JSON::ASSTRING(rows[1], "name", "") == "GROUPED_FIRSTNAME" &&
+            DataFormat::JSON::ASSTRING(rows[2], "name", "") == "GROUPED_LASTNAME", "Editor ignored group priority or reordered names");
+    }
+    require(accounts->moveAccountDetailFieldGroup(f.client, "user-uuid", "Contact Details", false), "Move contact group down");
+
+    require(!accounts->moveAccountDetailFieldGroup(f.client, "user-uuid", "Missing group", true), "Missing group moved");
+    f.exec("CREATE TRIGGER iam.rejectGroupMove BEFORE UPDATE OF orderPriority ON accountDetailFieldGroups "
+           "WHEN OLD.groupName='Contact Details' BEGIN SELECT RAISE(ABORT,'test order failure'); END");
+    require(!accounts->moveAccountDetailFieldGroup(f.client, "user-uuid", "Personal details", false), "Failed group order update committed");
+    require(relevantGroups().at(0).groupName == "Personal details", "Failed move partially reordered groups");
+    f.exec("DROP TRIGGER iam.rejectGroupMove");
+
+    require(!accounts->changeAccountDetailFieldGroup(f.client, "user-uuid", "Personal details", "Contact Details"), "Rename overwrote another group");
+    f.exec("CREATE TRIGGER iam.rejectGroupAssignment BEFORE UPDATE OF f_groupName ON accountDetailFields "
+           "WHEN OLD.fieldName='GROUPED_LASTNAME' BEGIN SELECT RAISE(ABORT,'test cascade failure'); END");
+    require(!accounts->changeAccountDetailFieldGroup(f.client, "user-uuid", "Personal details", "Rollback group"), "Failed cascade committed a rename");
+    require(!accounts->changeAccountDetailFieldGroup(f.client, "user-uuid", "Personal details", ""), "Failed cascade committed a deletion");
+    require(accounts->getAccountDetailField("GROUPED_FIRSTNAME")->groupName == "Personal details", "Cascade rollback changed the first field");
+    f.exec("DROP TRIGGER iam.rejectGroupAssignment");
+    require(accounts->changeAccountDetailFieldGroup(f.client, "user-uuid", "Personal details", "Personal & Profile"), "Rename group");
+    require(accounts->getAccountDetailField("GROUPED_FIRSTNAME")->groupName == "Personal & Profile" &&
+        accounts->getAccountDetailField("GROUPED_LASTNAME")->groupName == "Personal & Profile", "Foreign key did not cascade the rename");
+    require(!accounts->changeAccountDetailFieldGroup(f.client, "user-uuid", "Personal & Profile", ""), "Deleted a populated group");
+    auto reassigned = *accounts->getAccountDetailField("GROUPED_FIRSTNAME");
+    reassigned.groupName.clear();
+    require(accounts->updateAccountDetailField(f.client, "user-uuid", "GROUPED_FIRSTNAME", reassigned) ==
+        IdentityManager::Accounts::UpdateAccountDetailFieldResult::INVALID_GROUP, "Accepted an empty group");
+    require(!accounts->createAccountDetailField(f.client, "user-uuid", "NO_GROUP", reassigned), "Created an ungrouped field");
+    require(!f.sql.qExecuteEx("UPDATE iam.accountDetailFields SET f_groupName=NULL WHERE fieldName='GROUPED_FIRSTNAME'"), "Database accepted a null group");
+    require(!f.sql.qExecuteEx("UPDATE iam.accountDetailFields SET f_groupName='' WHERE fieldName='GROUPED_FIRSTNAME'"), "Database accepted an empty group");
+    const auto otherPriority = accounts->getAccountDetailField("GROUPED_EMAIL")->orderPriority;
+    require(accounts->moveAccountDetailFieldDown(f.client, "user-uuid", "GROUPED_FIRSTNAME"), "Move first name down within its group");
+    require(accounts->getAccountDetailField("GROUPED_FIRSTNAME")->orderPriority > accounts->getAccountDetailField("GROUPED_LASTNAME")->orderPriority, "Field did not move within its group");
+    require(accounts->getAccountDetailField("GROUPED_EMAIL")->orderPriority == otherPriority, "Field move changed another group");
+    require(accounts->moveAccountDetailFieldDown(f.client, "user-uuid", "GROUPED_FIRSTNAME"), "Last field boundary move failed");
+    for (const std::string name : {"GROUPED_FIRSTNAME", "GROUPED_LASTNAME"})
+    {
+        reassigned = *accounts->getAccountDetailField(name);
+        reassigned.groupName = "Contact Details";
+        require(accounts->updateAccountDetailField(f.client, "user-uuid", name, reassigned) ==
+            IdentityManager::Accounts::UpdateAccountDetailFieldResult::SUCCESS, "Reassign field to another group");
+    }
+    require(accounts->changeAccountDetailFieldGroup(f.client, "user-uuid", "Personal & Profile", ""), "Delete empty group");
+    require(accounts->getAccountDetailField("GROUPED_FIRSTNAME")->groupName == "Contact Details" &&
+        accounts->getAccountDetailField("GROUPED_FIRSTNAME")->extendedAttributes == field.extendedAttributes, "Reassignment changed field metadata");
+    values = accounts->getAccountDetailFieldValues("user-uuid");
+    require(values.at("GROUPED_FIRSTNAME").value == "Alex" && values.at("GROUPED_LASTNAME").value == "Morgan", "Group deletion erased names");
+
+    // Group configuration endpoints require a verified cookie and configuration scopes.
+    auto endpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(endpoints);
+    HTTPv1_Base::Request http;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    boost::json::value input = boost::json::object{{"groupName", "API group"}, {"newName", "Renamed API group"}, {"direction", "up"}};
+    request.explicitInputJSON = &input;
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{
+        {Method::GET, "listAccountDetailFieldGroups"}, {Method::POST, "createAccountDetailFieldGroup"},
+        {Method::PATCH, "moveAccountDetailFieldGroup"}, {Method::PUT, "renameAccountDetailFieldGroup"},
+        {Method::DELETE, "removeAccountDetailFieldGroup"}})
+    {
+        const std::set<std::string> scopes{method == Method::GET ? "CONFIG_READ" : "CONFIG_WRITE"};
+        APIReturn response;
+        require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, {}, &response) ==
+            Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Anonymous field group access accepted");
+        require(endpoints->handleEndpoint(method, endpoint, request, {}, false, authenticated, &response) ==
+            Endpoints::HandleResult::INVALID_SCOPE, "Field group access without configuration scope accepted");
+        require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, authenticated, &response) ==
+            Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized field group operation failed: " + endpoint);
+        if (method == Method::PUT)
+        {
+            input.as_object()["groupName"] = "Renamed API group";
+        }
+    }
+    f.exec("ALTER TABLE iam.accountDetailFieldGroups RENAME TO hiddenFieldGroups");
+    require(!accounts->listAccountDetailFieldGroups(), "Group list hid a database failure");
+    f.exec("ALTER TABLE iam.hiddenFieldGroups RENAME TO accountDetailFieldGroups");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -1159,6 +1336,7 @@ int main()
         testApplicationBranding(*fixture);
         testAccountFieldDirectory(*fixture);
         testAccountImages(*fixture);
+        testAccountFieldGroups(*fixture);
         testDefaultIAMIcons(*fixture);
         std::cout << "Security regression tests passed\n";
         return 0;

@@ -73,6 +73,8 @@ def admin_log_response(endpoint, arguments):
 
 def api_response(endpoint, arguments):
     """Return representative read-only data without depending on a running daemon."""
+    if endpoint == 'listAccountDetailFieldGroups':
+        return [{'groupName': 'Personal Information', 'orderPriority': 0}, {'groupName': 'Contact Details', 'orderPriority': 1}]
     if endpoint in ('searchLoggedInUsers', 'searchLoginHistory', 'searchAuthenticationEvents', 'searchSecurityAudit'):
         return admin_log_response(endpoint, arguments)
     if endpoint == 'getResourceHistory':
@@ -153,6 +155,9 @@ def api_response(endpoint, arguments):
                                                                  "includeInSearch": True, "includeInColumnView": True},
                                                  "security": {"canUserEdit": True, "canUserView": True}}}
     }
+    for index, (name, definition) in enumerate(field_definitions.items()):
+        definition['groupName'] = 'Contact Details' if name == 'CONTACT_EMAIL' else 'Personal Information'
+        definition['orderPriority'] = index
     if endpoint == 'getAccountDetailField':
         return field_definitions[arguments['fieldName']]
     if endpoint == 'doesApplicationExist':
@@ -223,14 +228,14 @@ def api_response(endpoint, arguments):
     if endpoint == 'getProfileImage':
         return {'image': None}
     if endpoint == 'getAccountDetailFieldsValues':
-        return [{"name": name, "description": description, "type": field_type, "value": value, "extendedAttribs": {"security": {"canUserEdit": True}}}
+        return [{"name": name, "description": description, "type": field_type, "value": value, "groupName": "Personal Information", "groupOrderPriority": 0, "extendedAttribs": {"security": {"canUserEdit": True}}}
                 for name, description, field_type, value in [
                     ('name', 'Display name', 'TEXTLINE', 'Alex Morgan'),
                     ('email', 'Email address', 'EMAIL', 'alex@example.test'),
                     ('notifications', 'Email notifications', 'CHECKBOX', 'true'),
                     ('optionalNotifications', 'Optional notifications', 'CHECKBOX', 'false')]] + [
                         {"name": "managedPreference", "description": "Managed preference",
-                         "type": "CHECKBOX", "value": 'true',
+                         "type": "CHECKBOX", "value": 'true', "groupName": "Personal Information", "groupOrderPriority": 0,
                          "extendedAttribs": {"security": {"canUserEdit": False}}}]
     if endpoint == 'listAccountApplicationsFullInfo':
         return [{"name": "Workspace", "description": "Your team's shared workspace", "isAppAdmin": True,
@@ -313,13 +318,13 @@ def check_account_field_directory(page):
                           'Included in column view', 'User editable', 'User visible'}
     }
     for name, properties in expected.items():
-        row = page.locator('#fieldsTable tbody tr').filter(has_text=name)
+        row = page.locator('.account-fields-table tbody tr').filter(has_text=name)
         cells = row.locator('td')
         assert cells.nth(0).inner_text() == name
         assert cells.nth(0).locator('i').count() == 0, 'Type icon remained in Field Name'
         assert cells.nth(2).locator('i').count() == 1, 'Field Type has no icon'
         assert set(cells.nth(3).locator('.badge').all_text_contents()) == properties, f'{name}: incomplete properties'
-    email_type = page.locator('#fieldsTable tbody tr').filter(has_text='CONTACT_EMAIL').locator('td').nth(2)
+    email_type = page.locator('.account-fields-table tbody tr').filter(has_text='CONTACT_EMAIL').locator('td').nth(2)
     assert email_type.inner_text() == 'Email'
     assert email_type.locator('.fa-envelope').count() == 1
 
@@ -330,7 +335,7 @@ def check_account_field_editor(page, state):
     page.wait_for_load_state('networkidle')
     modal = page.locator('#modalCreateAccountField')
     for name, unique, login_identifier in [('USERNAME', True, True), ('EXTERNAL_ID', True, False), ('NICKNAME', False, False)]:
-        row = page.locator('#fieldsTable tbody tr').filter(has_text=name)
+        row = page.locator('.account-fields-table tbody tr').filter(has_text=name)
         row.get_by_role('button', name=re.compile('^Edit:')).click()
         page.wait_for_function('(name) => document.querySelector("#fieldName").value === name', arg=name)
         assert modal.locator('#isUnique').is_checked() == unique, f'{name}: saved Unique state was not loaded'
@@ -350,7 +355,7 @@ def check_account_field_editor(page, state):
         saved = next(write for write in reversed(state['writes']) if write['endpoint'] == 'updateAccountDetailField')
         assert saved['data']['isOptionalField'] == (name != 'USERNAME'), 'Editing changed the stored Optional flag'
         assert saved['data']['isUnique'] == (unique or name == 'NICKNAME')
-    page.get_by_role('button', name='Create field', exact=True).click()
+    page.get_by_role('button', name='Create field', exact=True).first.click()
     assert not modal.locator('#isUnique').is_checked(), 'Create retained the previously edited Unique state'
     assert not modal.locator('#isUnique').is_disabled()
     modal.locator('.btn-close').click()
@@ -402,27 +407,52 @@ def check_slot_state(page):
 
 
 def check_account_state(page, state):
-    """Verify administrator account edits preserve flags and serialize boolean values."""
+    """Keep account details and the separate privileges tab independently editable and saved."""
     page.goto('http://portal.test/accounts')
     page.wait_for_load_state('networkidle')
-    page.evaluate('''currentAccountUUID = 'account-0'; populateAccountDetails();
-        bootstrap.Modal.getOrCreateInstance(document.querySelector('#modalEditAccount')).show();''')
+    page.evaluate("""loadAndEditAccount(btoa('account-0'));
+        bootstrap.Modal.getOrCreateInstance(document.querySelector('#modalEditAccount')).show();""")
     modal = page.locator('#modalEditAccount')
     notifications = modal.locator('[id="' + 'notifications'.encode().hex() + '"]')
     notifications.wait_for()
+    page.wait_for_function('!document.querySelector("#accountPrivilegeFields").disabled')
     assert notifications.is_checked()
     assert not modal.locator('[id="' + 'optionalNotifications'.encode().hex() + '"]').is_checked()
     assert modal.locator('#isEnabledEdit').is_checked()
     assert modal.locator('#isAdminEdit').is_checked()
     assert not modal.locator('#isConfirmedEdit').is_checked()
+    assert modal.locator('#isEnabledEdit').is_hidden(), 'Privileges remained visible in Details'
     notifications.uncheck()
+    before = len(state['writes'])
     modal.get_by_role('button', name='Update Account Details', exact=True).click()
     page.wait_for_function('getComputedStyle(document.querySelector("#modifyButtons")).display === "none"')
     saved = next(write for write in reversed(state['writes']) if write['endpoint'] == 'updateAccountDetailFieldsValues')
     values = {field['name']: field.get('value') for field in saved['data']['fieldValues']}
     assert values['notifications'] == 'false' and values['optionalNotifications'] == 'false'
+    assert all(write['endpoint'] != 'changeAccountFlags' for write in state['writes'][before:]), 'Details save also wrote privileges'
+
+    # Preserve an unsaved profile edit while saving or discarding privileges in the other tab.
+    notifications.uncheck()
+    modal.get_by_role('tab', name='Account Privileges', exact=True).click()
+    privileges = modal.locator('#account-privileges')
+    assert privileges.is_visible() and modal.locator('#details').is_hidden()
+    assert privileges.locator('#isEnabledEdit').is_visible()
+    privileges.locator('#isConfirmedEdit').check()
+    before = len(state['writes'])
+    privileges.get_by_role('button', name='Update Account Privileges', exact=True).click()
+    page.wait_for_function('getComputedStyle(document.querySelector("#modifyPrivilegeButtons")).display === "none"')
     flags = next(write for write in reversed(state['writes']) if write['endpoint'] == 'changeAccountFlags')['data']['flags']
-    assert flags == {"enabled": True, "confirmed": False, "admin": True, "blocked": False}
+    assert flags == {"enabled": True, "confirmed": True, "admin": True, "blocked": False}
+    assert all(write['endpoint'] != 'updateAccountDetailFieldsValues' for write in state['writes'][before:]), 'Privilege save also wrote Details'
+    assert not notifications.is_checked(), 'Saving privileges discarded an unsaved field'
+    page.wait_for_function('!document.querySelector("#accountPrivilegeFields").disabled')
+    privileges.locator('#isBlockedEdit').check()
+    privileges.get_by_role('button', name='Discard Changes', exact=True).click()
+    page.wait_for_function('!document.querySelector("#accountPrivilegeFields").disabled')
+    assert not privileges.locator('#isBlockedEdit').is_checked()
+    modal.get_by_role('tab', name='Details', exact=True).click()
+    assert modal.locator('#modifyButtons').is_visible(), 'Privilege discard cleared unsaved Details actions'
+    assert not notifications.is_checked()
     modal.locator('.btn-close').click()
     page.wait_for_function('!document.querySelector("#modalEditAccount").classList.contains("show")')
 

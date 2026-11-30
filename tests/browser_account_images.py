@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 from browser_interface import api_response, assert_fits, install_routes
 
 PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkYPjPwMDAxMDAwMDAAAALHwEDmIWXfgAAAABJRU5ErkJggg=='
-FIELD = {'name': 'PROFILE_IMAGE', 'description': 'Profile photo', 'type': 'IMAGE', 'value': PNG,
+FIELD = {'name': 'PROFILE_IMAGE', 'description': 'Profile photo', 'type': 'IMAGE', 'value': PNG, 'groupName': 'Personal Information', 'groupOrderPriority': 0,
          'extendedAttribs': {'security': {'canUserEdit': True, 'canUserView': True},
                             'image': {'maxBytes': 2097152, 'maxWidth': 4096, 'maxHeight': 4096,
                                       'mimeTypes': ['image/jpeg', 'image/png', 'image/gif']}}}
@@ -67,7 +67,7 @@ def check_photos(browser, portal):
         page.wait_for_function('!document.querySelector("#modalEditAccount").classList.contains("show")')
         page.wait_for_function('!document.querySelector(".toast.showing")')
         page.goto('http://portal.test/account-fields')
-        page.get_by_role('button', name='Create field', exact=True).click()
+        page.get_by_role('button', name='Create field', exact=True).first.click()
         modal = page.locator('#modalCreateAccountField')
         modal.locator('#fieldType').select_option('IMAGE')
         for key in ['includeInToken', 'isUnique', 'isLoginIdentifier']:
