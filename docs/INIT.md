@@ -99,11 +99,12 @@ portal port, update its public URL too. `AuthHandlerPort` is shared by the liste
 and portal proxies; `AuthHandlerHost` is the proxy destination and must be reachable,
 even if the listener binds to a wildcard address.
 
-Also configure each service's `*TLSCertFile`, `*TLSKeyFile`, and `*UseIPv6` values,
+Also configure each service's `*TLSCertFile` and `*TLSKeyFile` values,
 plus `AuthHandlerPrivateCAFile`, `WebResourcesDir`, `WebLogsDir`, and
 `LoginPortalHMACSecretFile`. See [Configuration Guide](CONFIG.md#appvars-section)
 for the full variable reference. Use literal values in AppVars, without nested
-placeholders. Database paths remain in the main `Auth` section.
+placeholders. Configure `UseIPv6` directly in each web service listener.
+Database paths remain in the main `Auth` section.
 
 ---
 
