@@ -105,7 +105,6 @@ This is a syntax excerpt; use the complete shipped configuration for deployment.
 | `LoginPortalURL` | Public login origin, login redirects, callback and logout origin checks |
 | `AdminPortalURL`, `UserPortalURL` | Public admin/user API origins (defaults: `https://iamadmin.localhost:9443`, `https://iamuser.localhost:11443`) |
 | `<Service>ListenAddr`, `<Service>Port` | Listener bind address and port |
-| `<Service>UseIPv6` | Enable IPv6 on the listener |
 | `<Service>TLSCertFile`, `<Service>TLSKeyFile` | Listener certificate and private key paths |
 | `AuthHandlerHost` | Destination host for admin/user authentication proxies |
 | `AuthHandlerPrivateCAFile` | CA certificate used to validate the Auth Handler |
@@ -126,6 +125,15 @@ is not supported by these templates. Unknown placeholders remain unchanged.
 
 `%APIKEY%` is supplied at runtime for each admin/user portal and overrides any
 AppVars entry with that name. Do not store application API keys in AppVars.
+Application URLs stored in the database also support `%Name%` placeholders:
+origins, allowed redirects, default redirects, and callback URLs are resolved when
+used for authentication. Administrative login-flow reads retain the stored templates
+so edits and deletions address the original database values. Other database fields
+are never expanded. New built-in applications store `%AdminPortalURL%`,
+`%UserPortalURL%`, or `%LoginPortalURL%` with the appropriate URL suffixes. Existing
+literal URLs remain valid; changing AppVars affects stored templates only.
+The dashboard checks resolved URLs when counting applications that use HTTP.
+
 Database paths and backend settings remain in `Auth`. The service examples below
 show the resulting values; the shipped `web_*.conf` files use AppVars placeholders.
 
