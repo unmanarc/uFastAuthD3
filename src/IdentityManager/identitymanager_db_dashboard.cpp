@@ -65,7 +65,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
         COUNT(CASE WHEN datetime(creation)>=datetime(:weekAgo) AND datetime(creation)<=datetime(:now) THEN 1 END),
         COUNT(CASE WHEN NOT EXISTS (SELECT 1 FROM logs.applicationAccess_accountLastLogin l
                                    WHERE l.f_accountUUID=a.accountUUID) THEN 1 END)
-        FROM iam.accounts a WHERE a.accountUUID<>'00000000-0000-4000-8000-000000000000')",
+        FROM iam.accounts a WHERE a.isDeleted=0 AND a.accountUUID<>'00000000-0000-4000-8000-000000000000')",
         {"total", "disabled", "blocked", "unconfirmed", "expired", "administrators", "newLast7Days", "neverSignedIn"});
 
     // Join current identities and applications to exclude retained history for deleted records.
@@ -75,7 +75,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
         COUNT(CASE WHEN datetime(s.accessTokenExpiration)>datetime(:now) THEN 1 END),
         COUNT(CASE WHEN s.accessTokenExpiration IS NULL OR datetime(s.accessTokenExpiration)<=datetime(:now) THEN 1 END)
         FROM logs.applicationAccess_accountSessions s
-        JOIN iam.accounts a ON a.accountUUID=s.f_accountUUID
+        JOIN iam.accounts a ON a.accountUUID=s.f_accountUUID AND a.isDeleted=0
         JOIN iam.applications app ON app.appName=s.f_appName
         WHERE s.logoutDateTime IS NULL AND s.refreshTokenExpiration>=date(:now)
         AND datetime(s.refreshTokenExpiration)>datetime(:now)
@@ -86,7 +86,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
         COUNT(CASE WHEN datetime(c.expiration)>datetime(:now) AND datetime(c.expiration)<=datetime(:soon) THEN 1 END),
         COUNT(CASE WHEN isLocked=1 THEN 1 END),
         COUNT(CASE WHEN mustChange=1 THEN 1 END)
-        FROM iam.accountCredentials c JOIN iam.accounts a ON a.accountUUID=c.f_accountUUID
+        FROM iam.accountCredentials c JOIN iam.accounts a ON a.accountUUID=c.f_accountUUID AND a.isDeleted=0
         WHERE a.accountUUID<>'00000000-0000-4000-8000-000000000000')",
         {"total", "expired", "expiringSoon", "locked", "mustChange"});
 
@@ -111,10 +111,10 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
             EXISTS (SELECT 1 FROM iam.applicationsWebLoginAllowedRedirectURIs r WHERE r.f_appName=a.appName AND LOWER(r.loginRedirectURI) LIKE 'http://%') OR
             EXISTS (SELECT 1 FROM iam.applicationsLoginCallbackURI c WHERE c.f_appName=a.appName AND LOWER(c.callbackURI) LIKE 'http://%') OR
             EXISTS (SELECT 1 FROM iam.applicationsWebLoginOrigins o WHERE o.f_appName=a.appName AND LOWER(o.originUrl) LIKE 'http://%')),
-        (SELECT COUNT(*) FROM iam.accounts a WHERE a.isEnabled=1 AND a.isBlocked=0 AND a.isAccountConfirmed=1
+        (SELECT COUNT(*) FROM iam.accounts a WHERE a.isDeleted=0 AND a.isEnabled=1 AND a.isBlocked=0 AND a.isAccountConfirmed=1
             AND (datetime(a.expiration)='1970-01-01 00:00:00' OR datetime(a.expiration)>datetime(:now))
             AND NOT EXISTS (SELECT 1 FROM iam.accountCredentials c WHERE c.f_accountUUID=a.accountUUID)),
-        (SELECT COUNT(*) FROM iam.accounts a WHERE a.isAdmin=1 AND a.isEnabled=1 AND a.isBlocked=0 AND a.isAccountConfirmed=1
+        (SELECT COUNT(*) FROM iam.accounts a WHERE a.isDeleted=0 AND a.isAdmin=1 AND a.isEnabled=1 AND a.isBlocked=0 AND a.isAccountConfirmed=1
             AND (datetime(a.expiration)='1970-01-01 00:00:00' OR datetime(a.expiration)>datetime(:now))
             AND NOT EXISTS (SELECT 1 FROM iam.accountCredentials c JOIN iam.authenticationSlots s ON s.slotId=c.f_AuthSlotId
                 WHERE c.f_accountUUID=a.accountUUID AND s.function=5 AND c.isLocked=0 AND c.hash<>''

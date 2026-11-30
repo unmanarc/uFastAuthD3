@@ -80,6 +80,7 @@ public:
             = 0;
 
         // Listing:
+        /** @brief Return whether the account exists and has not been deleted. */
         virtual bool doesAccountExist(std::string_view accountUUID) = 0;
         virtual std::set<std::string> listAccounts() = 0;
 
@@ -101,6 +102,7 @@ public:
         virtual std::string getAccountDisplayName(std::string_view accountUUID) = 0;
 
         // Account Removing/Disabling/...
+        /** @brief Mark an account deleted and erase its detail values, preserving its UUID and related records. */
         virtual bool removeAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID) = 0;
         virtual bool disableAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, bool disabled = true) = 0;
 
@@ -115,6 +117,7 @@ public:
         bool isAccountExpired(std::string_view accountUUID);
 
         // Account Flag Scopes:
+        /** @brief Read active account flags; deleted or missing accounts have no enabled or admin flags. */
         virtual AccountFlags getAccountFlags(std::string_view accountUUID) = 0;
         virtual bool changeAccountFlags(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, const AccountFlags &accountFlags) = 0;
 

@@ -176,7 +176,7 @@ std::optional<AccountDetails> IdentityManager_DB::Accounts_DB::getAccountDetails
 
     {
         if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `isAdmin`,`creation`, `creator`, `expiration`, `isEnabled`, `isAccountConfirmed` "
-                                                      "FROM iam.accounts WHERE `accountUUID`=:accountUUID LIMIT 1;",
+                                                      "FROM iam.accounts WHERE `accountUUID`=:accountUUID AND isDeleted=0 LIMIT 1;",
                                                       {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
                                                       {&isAdmin, &creation, &creator, &expiration, &isEnabled, &isAccountConfirmed}))
         {
@@ -608,6 +608,12 @@ bool IdentityManager_DB::Accounts_DB::changeAccountDetails(const ClientDetails &
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
     Transaction tg(*_parent->m_sqlConnector);
 
+    // A retained account must never regain identifying fields after deletion.
+    if (!tg.isValid() || !_doesAccountExist(accountUUID))
+    {
+        return false;
+    }
+
     if (resetAllValues)
     {
         // Delete all values for the specified account
@@ -755,6 +761,12 @@ UpdateAccountDetailFieldValuesResult IdentityManager_DB::Accounts_DB::_updateAcc
                                                                                                       bool isAdmin)
 {
     UpdateAccountDetailFieldValuesResult result;
+    // Called during creation as well as profile updates, with the database lock held.
+    if (!_doesAccountExist(accountUUID))
+    {
+        result.status = UpdateAccountDetailFieldValuesResult::Status::DB_ERROR;
+        return result;
+    }
     std::map<std::string, AccountDetailField> dbFieldsScheme = _listAccountDetailFields();
 
     // TODO: log the field update operation.
@@ -908,6 +920,10 @@ std::map<std::string, AccountDetailFieldValue> IdentityManager_DB::Accounts_DB::
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     std::map<std::string, AccountDetailFieldValue> detailValues;
+    if (!_doesAccountExist(accountUUID))
+    {
+        return detailValues;
+    }
 
     Abstract::STRING fieldName, fieldDescription, fieldType, jsonExtendedAttribsText, value;
     Abstract::INT32 orderPriority, groupOrderPriority;

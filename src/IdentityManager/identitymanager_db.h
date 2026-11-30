@@ -125,6 +125,9 @@ public:
                                                                             const std::map<std::string, std::string> &inputFieldValues, bool isAdmin) override;
 
     private:
+        /** @brief Test for a nondeleted account while the caller holds the database lock. */
+        bool _doesAccountExist(std::string_view accountUUID);
+
         /** @brief Swap adjacent fields within the same group while holding the database lock. */
         bool _moveAccountDetailField(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view fieldName, bool moveUp);
         /** @brief Validate a field's optional group assignment while holding the database lock. */

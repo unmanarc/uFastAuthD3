@@ -190,28 +190,45 @@ CreateAccountResult IdentityManager_DB::Accounts_DB::createAccount(time_t expira
     }
 }
 
+/** @brief Atomically remove account details and retain the account and its relationships for history. */
 bool IdentityManager_DB::Accounts_DB::removeAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    Transaction transaction(*_parent->m_sqlConnector);
 
-    if (isThereAnotherAdmin(accountUUID))
+    if (!transaction.isValid() || accountUUID == "00000000-0000-4000-8000-000000000000" ||
+        !_doesAccountExist(accountUUID) || !isThereAnotherAdmin(accountUUID))
     {
-        bool result = _parent->m_sqlConnector->qExecuteEx("DELETE FROM iam.accounts WHERE `accountUUID`=:accountUUID;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}});
-        if (result)
-        {
-            _parent->logSecurityEventOnAccounts(accountUUID, SecurityEventAction::DELETE, "Account removed", performedBy, clientDetails);
-        }
-        return result;
+        return false;
     }
-    return false;
+
+    // Keep credentials, application ownership, memberships and audit history intact.
+    // Erasing values releases login identifiers and unique profile fields for reuse.
+    if (!_parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET isDeleted=1 WHERE accountUUID=:accountUUID;",
+            {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}) ||
+        !_parent->m_sqlConnector->qExecuteEx("DELETE FROM iam.accountDetailValues WHERE f_accountUUID=:accountUUID;",
+            {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}))
+    {
+        return transaction.finalize(false);
+    }
+
+    _parent->logSecurityEventOnAccounts(accountUUID, SecurityEventAction::DELETE, "Account removed", performedBy, clientDetails);
+    return transaction.finalize();
 }
 
+/** @brief Treat retained deleted rows as absent from operational account lookups. */
 bool IdentityManager_DB::Accounts_DB::doesAccountExist(std::string_view accountUUID)
 {
-    bool result = false;
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
-    result = _parent->m_sqlConnector->qSelectSingleRow("SELECT `isEnabled` FROM iam.accounts WHERE `accountUUID`=:accountUUID LIMIT 1;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {});
-    return result;
+    return _doesAccountExist(accountUUID);
+}
+
+/** @brief Look up a nondeleted account without recursively acquiring the database lock. */
+bool IdentityManager_DB::Accounts_DB::_doesAccountExist(std::string_view accountUUID)
+{
+    return _parent->m_sqlConnector->qSelectSingleRow(
+        "SELECT accountUUID FROM iam.accounts WHERE accountUUID=:accountUUID AND isDeleted=0 LIMIT 1;",
+        {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {});
 }
 
 bool IdentityManager_DB::Accounts_DB::disableAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, bool disabled)
@@ -223,7 +240,7 @@ bool IdentityManager_DB::Accounts_DB::disableAccount(const ClientDetails &client
         return false;
     }
 
-    bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET `isEnabled`=:enabled WHERE `accountUUID`=:accountUUID;",
+    bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET `isEnabled`=:enabled WHERE `accountUUID`=:accountUUID AND isDeleted=0;",
                                                       {{":enabled", MAKE_VAR(BOOL, !disabled)}, {":accountUUID", MAKE_VAR(STRING, accountUUID)}});
     if (result)
     {
@@ -313,7 +330,7 @@ bool IdentityManager_DB::Accounts_DB::confirmAccount(const ClientDetails &client
     {
         if (!token.getValue().empty() && token.getValue() == confirmationToken)
         {
-            bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET `isAccountConfirmed`='1' WHERE `accountUUID`=:accountUUID;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}});
+            bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET `isAccountConfirmed`='1' WHERE `accountUUID`=:accountUUID AND isDeleted=0;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}});
             if (result)
             {
                 _parent->logSecurityEventOnAccounts(accountUUID, SecurityEventAction::CONFIRM, "Account confirmed", performedBy, clientDetails);
@@ -328,7 +345,7 @@ bool IdentityManager_DB::Accounts_DB::changeAccountExpiration(const ClientDetail
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
-    bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET `expiration`=:expiration WHERE `accountUUID`=:accountUUID;",
+    bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accounts SET `expiration`=:expiration WHERE `accountUUID`=:accountUUID AND isDeleted=0;",
                                                       {{":expiration", MAKE_VAR(DATETIME, expiration)}, {":accountUUID", MAKE_VAR(STRING, accountUUID)}});
     if (result)
     {
@@ -337,13 +354,14 @@ bool IdentityManager_DB::Accounts_DB::changeAccountExpiration(const ClientDetail
     return result;
 }
 
+/** @brief Deleted accounts expose safe default flags to authentication and session validation. */
 AccountFlags IdentityManager_DB::Accounts_DB::getAccountFlags(std::string_view accountUUID)
 {
     AccountFlags result;
 
     Abstract::BOOL enabled, confirmed, admin, blocked;
 
-    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `isEnabled`,`isAccountConfirmed`,`isAdmin`,`isBlocked` FROM iam.accounts WHERE `accountUUID`=:accountUUID LIMIT 1;",
+    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `isEnabled`,`isAccountConfirmed`,`isAdmin`,`isBlocked` FROM iam.accounts WHERE `accountUUID`=:accountUUID AND isDeleted=0 LIMIT 1;",
                                                   {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
                                                   {&enabled, &confirmed, &admin, &blocked}))
     {
@@ -394,7 +412,7 @@ bool IdentityManager_DB::Accounts_DB::changeAccountFlags(const ClientDetails &cl
     }
 
     bool result = _parent->m_sqlConnector
-                      ->qExecuteEx("UPDATE iam.accounts SET `isEnabled`=:enabled,`isAccountConfirmed`=:confirmed,`isAdmin`=:admin,`isBlocked`=:blocked WHERE `accountUUID`=:accountUUID;",
+                      ->qExecuteEx("UPDATE iam.accounts SET `isEnabled`=:enabled,`isAccountConfirmed`=:confirmed,`isAdmin`=:admin,`isBlocked`=:blocked WHERE `accountUUID`=:accountUUID AND isDeleted=0;",
                                    {{":enabled", MAKE_VAR(BOOL, accountFlags.enabled)},
                                     {":confirmed", MAKE_VAR(BOOL, accountFlags.confirmed)},
                                     {":admin", MAKE_VAR(BOOL, accountFlags.admin)},
@@ -412,7 +430,7 @@ time_t IdentityManager_DB::Accounts_DB::getAccountExpirationTime(std::string_vie
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::DATETIME expiration;
-    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `expiration` FROM iam.accounts WHERE `accountUUID`=:accountUUID LIMIT 1;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {&expiration}))
+    if (_parent->m_sqlConnector->qSelectSingleRow("SELECT `expiration` FROM iam.accounts WHERE `accountUUID`=:accountUUID AND isDeleted=0 LIMIT 1;", {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {&expiration}))
     {
         return expiration.getValue();
     }
@@ -482,7 +500,7 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchAccounts(const boost::
     LEFT JOIN iam.accountCredentials
         ON iam.accountCredentials.f_accountUUID = iam.accounts.accountUUID
         AND iam.accountCredentials.f_AuthSlotId = 1
-    WHERE accounts.accountUUID <> '00000000-0000-4000-8000-000000000000'
+    WHERE accounts.accountUUID <> '00000000-0000-4000-8000-000000000000' AND accounts.isDeleted=0
     )";
 
     // Add WHERE clause for search term if provided
@@ -585,7 +603,7 @@ std::set<std::string> IdentityManager_DB::Accounts_DB::listAccounts()
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::STRING accountUUID;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `accountUUID` FROM iam.accounts;", {}, {&accountUUID});
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `accountUUID` FROM iam.accounts WHERE isDeleted=0;", {}, {&accountUUID});
     while (i && i->isSuccessful() && i->step())
     {
         result.insert(accountUUID.getValue());
@@ -600,7 +618,7 @@ std::set<std::string> IdentityManager_DB::Accounts_DB::listAdminAccounts()
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::STRING accountUUID;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `accountUUID` FROM iam.accounts WHERE `isAdmin`=:admin;", {{":admin", MAKE_VAR(BOOL, true)}}, {&accountUUID});
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `accountUUID` FROM iam.accounts WHERE `isAdmin`=:admin AND isDeleted=0;", {{":admin", MAKE_VAR(BOOL, true)}}, {&accountUUID});
     while (i && i->isSuccessful() && i->step())
     {
         result.insert(accountUUID.getValue());
@@ -621,7 +639,9 @@ std::set<ApplicationRole> IdentityManager_DB::Accounts_DB::getAccountApplication
         Abstract::STRING role;
         Abstract::STRING roleDescription;
         std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT ar.f_roleName, r.roleDescription FROM iam.applicationRolesAccounts ar LEFT JOIN iam.applicationRoles r ON "
-                                                                    "ar.f_roleName = r.roleName AND ar.f_appName = r.f_appName WHERE ar.f_accountUUID=:accountUUID AND ar.f_appName = :appName;",
+                                                                    "ar.f_roleName = r.roleName AND ar.f_appName = r.f_appName "
+                                                                    "JOIN iam.accounts a ON a.accountUUID=ar.f_accountUUID AND a.isDeleted=0 "
+                                                                    "WHERE ar.f_accountUUID=:accountUUID AND ar.f_appName = :appName;",
                                                                     {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":appName", MAKE_VAR(STRING, appName)}},
                                                                     {&role, &roleDescription});
         while (i && i->isSuccessful() && i->step())
@@ -646,7 +666,7 @@ bool IdentityManager_DB::Accounts_DB::hasValidAdminAccount()
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
-    return _parent->m_sqlConnector->qSelectSingleRow("SELECT `isAdmin` FROM iam.accounts WHERE `isAdmin`=:admin LIMIT 1;", {{":admin", MAKE_VAR(BOOL, true)}}, {});
+    return _parent->m_sqlConnector->qSelectSingleRow("SELECT `isAdmin` FROM iam.accounts WHERE `isAdmin`=:admin AND isDeleted=0 LIMIT 1;", {{":admin", MAKE_VAR(BOOL, true)}}, {});
 }
 
 bool IdentityManager_DB::Accounts_DB::isThereAnotherAdmin(std::string_view accountUUID)
@@ -654,7 +674,7 @@ bool IdentityManager_DB::Accounts_DB::isThereAnotherAdmin(std::string_view accou
     // Check if there is any admin acount beside this "to be deleted" account...
     return _parent->m_sqlConnector
         ->qSelectSingleRow("SELECT `isEnabled` FROM iam.accounts WHERE `accountUUID`!=:accountUUID and "
-                           "`isAdmin`=:admin and `isEnabled`=:enabled and `isAccountConfirmed`=:confirmed LIMIT 1;",
+                           "`isAdmin`=:admin and `isEnabled`=:enabled and `isAccountConfirmed`=:confirmed AND isDeleted=0 LIMIT 1;",
                            {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":admin", MAKE_VAR(BOOL, true)}, {":enabled", MAKE_VAR(BOOL, true)}, {":confirmed", MAKE_VAR(BOOL, true)}},
                            {});
 }
@@ -760,6 +780,7 @@ std::optional<std::string> IdentityManager_DB::Accounts_DB::getAccountUUIDByAcco
             SELECT vadv.f_accountUUID
             FROM iam.accountDetailValues vadv
             INNER JOIN iam.accountDetailFields vadf ON vadf.fieldName = vadv.f_fieldName
+            INNER JOIN iam.accounts a ON a.accountUUID = vadv.f_accountUUID AND a.isDeleted=0
             WHERE vadf.isLoginIdentifier = 1 AND vadf.fieldType != 'IMAGE'
               AND vadv.value = :accountName
             LIMIT 1
@@ -791,6 +812,7 @@ std::set<std::string> IdentityManager_DB::Accounts_DB::getAccountNamesByAccountU
             SELECT vadv.value
             FROM iam.accountDetailValues vadv
             INNER JOIN iam.accountDetailFields vadf ON vadf.fieldName = vadv.f_fieldName
+            INNER JOIN iam.accounts a ON a.accountUUID = vadv.f_accountUUID AND a.isDeleted=0
             WHERE vadf.isLoginIdentifier = 1 AND vadf.fieldType != 'IMAGE'
               AND vadv.f_accountUUID = :accountUUID
         )",

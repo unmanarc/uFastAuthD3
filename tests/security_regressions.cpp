@@ -41,12 +41,20 @@ struct Fixture
     std::shared_ptr<Endpoints> endpoints = std::make_shared<Endpoints>();
     std::shared_ptr<JWT> jwt = std::make_shared<JWT>(JWT::Algorithm::HS256);
 
-    /** @brief Create independent databases, a login alias, applications and a password factor. */
-    Fixture()
+    /** @brief Create independent databases, optionally starting with the legacy accounts schema. */
+    Fixture(bool legacyAccounts = false)
     {
         Globals::appLog = std::make_shared<Runtime::Logs::AppLog>();
         jwt->setSharedSecret("regression-test-signing-key");
         require(sql.connectInMemory() && sql.attach(":memory:", "iam") && sql.attach(":memory:", "logs"), "Open databases");
+        if (legacyAccounts)
+        {
+            exec("CREATE TABLE iam.accounts(accountUUID CHAR(36) NOT NULL PRIMARY KEY, "
+                 "creation DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, creator CHAR(36), expiration DATETIME NOT NULL, "
+                 "isAdmin BOOLEAN NOT NULL, isEnabled BOOLEAN NOT NULL, isBlocked BOOLEAN NOT NULL, isAccountConfirmed BOOLEAN NOT NULL)");
+            exec("INSERT INTO iam.accounts(accountUUID,expiration,isAdmin,isEnabled,isBlocked,isAccountConfirmed) "
+                 "VALUES('legacy-uuid','9999-12-31 23:59:59',0,1,0,1)");
+        }
         // Runtime collectors are process services; this single fixture lives until process exit.
         identity = new IdentityManager_DB(&sql);
         Globals::setIdentityManager(identity);
@@ -1316,6 +1324,129 @@ static void testAccountFieldGroups(Fixture &f)
     f.exec("ALTER TABLE iam.hiddenFieldGroups RENAME TO accountDetailFieldGroups");
 }
 
+/** @brief Preserve account history while deleting identifying details and denying further access. */
+static void testAccountDeletion(Fixture &f)
+{
+    auto *accounts = f.identity->accounts;
+    f.exec("UPDATE iam.accounts SET isAdmin=1 WHERE accountUUID='user-uuid'");
+    require(accounts->createAccountDetailFieldGroup(f.client, "user-uuid", "Removal test fields"), "Create removal field group");
+    f.exec("INSERT INTO iam.accountDetailFields(fieldName,fieldDescription,isUnique,orderPriority,f_groupName) "
+           "VALUES('REMOVAL_UNIQUE','Unique removal test',1,0,'Removal test fields')");
+    const auto created = accounts->createAccount(0, AccountFlags(true, true, true, false), f.client, "user-uuid",
+        {{"A", {true}}}, {{"USERNAME", "removal-login"}, {"REMOVAL_UNIQUE", "reusable-value"}});
+    require(created.success, "Create removable account");
+    const auto &uuid = created.accountUUID;
+    require(f.identity->applicationRoles->createRole(f.client, "user-uuid", "A", "REMOVAL_ROLE", "Removal test"), "Create removal role");
+    require(f.identity->applicationRoles->addAccountToRole(f.client, "user-uuid", "A", "REMOVAL_ROLE", uuid), "Assign removal role");
+    require(f.identity->applicationScopes->createApplicationScope(f.client, "user-uuid", {"A", "REMOVAL_SCOPE", "Removal test"}), "Create removal scope");
+    require(f.identity->applicationScopes->addApplicationScopeToAccount(f.client, "user-uuid", {"A", "REMOVAL_SCOPE"}, uuid), "Assign removal scope");
+    f.exec("INSERT INTO iam.applications(appName,f_appCreatorAccountUUID,appDescription,apiKey) VALUES"
+           "('RemovalOwned','" + uuid + "','Retained application','removal-key')");
+    const auto credential = f.identity->authController->createNewCredential(1, "secret", false);
+    require(f.identity->authController->changeAccountCredential(f.client, "user-uuid", uuid, credential, 1), "Create removal credential");
+
+    JWT::Token refreshToken;
+    refreshToken.setSubject(uuid);
+    refreshToken.setJwtId("removal-session");
+    refreshToken.setIssuedAt(time(nullptr));
+    refreshToken.setExpirationTime(time(nullptr) + 3600);
+    refreshToken.setClaim("app", "A");
+    refreshToken.setClaim("type", "refresher");
+    refreshToken.setClaim("slotIds", boost::json::array{1});
+    f.identity->authController->insertApplicationAccountAccessAuthLog(uuid, "A", 1, f.client,
+        "removal-session", "removal-access", time(nullptr) + 300, time(nullptr) + 3600);
+    const auto signedRefresh = f.jwt->signFromToken(refreshToken, false);
+    require(!refresh(f, signedRefresh).hasError(), "Removable account cannot refresh before deletion");
+    const auto dashboardBefore = f.identity->getAdminDashboard();
+    require(dashboardBefore.has_value(), "Read dashboard before removal");
+
+    // A failed detail purge must restore the flag and must not record a successful removal.
+    f.exec("CREATE TRIGGER iam.reject_account_detail_removal BEFORE DELETE ON accountDetailValues "
+           "WHEN OLD.f_accountUUID='" + uuid + "' BEGIN SELECT RAISE(ABORT,'Forced detail deletion failure'); END");
+    require(!accounts->removeAccount(f.client, "user-uuid", uuid), "Detail purge failure reported success");
+    require(accounts->doesAccountExist(uuid) && accounts->getAccountUUIDByAccountName("removal-login") == uuid,
+        "Failed removal did not restore the account and login");
+    require(!f.sql.qSelectSingleRow("SELECT id FROM logs.securityEvents_accounts WHERE f_accountUUID='" + uuid +
+        "' AND eventDescription='Account removed'", {}, {}), "Failed removal left a success audit event");
+    f.exec("DROP TRIGGER iam.reject_account_detail_removal");
+
+    require(accounts->removeAccount(f.client, "user-uuid", uuid), "Soft deletion failed");
+    require(f.sql.qSelectSingleRow("SELECT accountUUID FROM iam.accounts WHERE accountUUID='" + uuid +
+        "' AND isDeleted=1 AND isEnabled=1 AND isAdmin=1", {}, {}), "Account row or original flags were erased");
+    require(!f.sql.qSelectSingleRow("SELECT f_accountUUID FROM iam.accountDetailValues WHERE f_accountUUID='" + uuid + "'", {}, {}),
+        "Deleted account retained detail values");
+    for (const std::string table : {"accountCredentials", "applicationAccounts", "applicationRolesAccounts", "applicationScopeAccounts", "accountsActivationToken"})
+    {
+        require(f.sql.qSelectSingleRow("SELECT f_accountUUID FROM iam." + table + " WHERE f_accountUUID='" + uuid + "'", {}, {}),
+            "Soft deletion erased related records: " + table);
+    }
+    require(f.identity->applications->doesApplicationExist("RemovalOwned"), "Deleting the owner erased its application");
+    require(f.sql.qSelectSingleRow("SELECT id FROM logs.applicationAccess_accountSessions WHERE f_accountUUID='" + uuid + "'", {}, {}),
+        "Soft deletion erased session history");
+    require(f.sql.qSelectSingleRow("SELECT id FROM logs.securityEvents_accounts WHERE f_accountUUID='" + uuid +
+        "' AND eventDescription='Account removed'", {}, {}), "Missing removal audit event");
+
+    require(!accounts->doesAccountExist(uuid) && !accounts->getAccountDetails(uuid, AccountDetailsToShow::ALL), "Deleted account remains available");
+    require(accounts->getAccountDetailFieldValues(uuid).empty() && accounts->getAccountNamesByAccountUUID(uuid).empty() &&
+        !accounts->getAccountUUIDByAccountName("removal-login"), "Deleted identity remains readable");
+    require(accounts->listAccounts().count(uuid) == 0 && accounts->listAdminAccounts().count(uuid) == 0, "Deleted account remains listed");
+    require(!accounts->getAccountFlags(uuid).enabled && !accounts->getAccountFlags(uuid).admin, "Deleted account retained usable flags");
+    require(!f.identity->applications->validateApplicationAccount("A", uuid) && !f.identity->applications->isApplicationAdmin("A", uuid),
+        "Deleted account retained application access");
+    require(f.identity->applications->listApplicationAccounts("A").count(uuid) == 0 &&
+        f.identity->applications->listApplicationAdmins("A").count(uuid) == 0 &&
+        f.identity->applications->listAccountApplications(uuid).empty() &&
+        f.identity->applications->listAccountApplicationsFullInfo(uuid).empty() &&
+        f.identity->applicationRoles->getApplicationRoleAccounts("A", "REMOVAL_ROLE").empty() &&
+        f.identity->applicationScopes->listAccountsOnApplicationScope({"A", "REMOVAL_SCOPE"}).empty(), "Deleted membership remains listed");
+    require(accounts->getAccountApplicationRoles("A", uuid).empty() &&
+        f.identity->applicationScopes->getAccountUsableApplicationScopes("A", uuid).empty() &&
+        !f.identity->applicationScopes->validateAccountApplicationScope(uuid, {"A", "REMOVAL_SCOPE"}), "Deleted account retained usable permissions");
+    require(refresh(f, signedRefresh).hasError(), "Deleted account renewed a session");
+    const boost::json::object historyFilters{{"start", 0}, {"length", 10}, {"accountUUID", uuid}};
+    const auto current = f.identity->searchAdminLogs("current", historyFilters);
+    const auto history = f.identity->searchAdminLogs("history", historyFilters);
+    require(current && current->at("data").as_array().empty() && history && !history->at("data").as_array().empty(),
+        "Deleted account session history was erased or remains listed as current");
+    require(f.identity->authController->authenticateCredential(f.client, uuid, "secret", 1) == AuthenticationResult::INVALID_ACCOUNT,
+        "Deleted account authenticated using retained credentials");
+    require(accounts->updateAccountDetailFieldValues(f.client, "user-uuid", uuid, {{"USERNAME", "revived-login"}}, true).status !=
+        UpdateAccountDetailFieldValuesResult::Status::SUCCESS, "Deleted account regained details through profile update");
+    require(!accounts->changeAccountDetails(f.client, "user-uuid", uuid, {{"USERNAME", "revived-login"}}, true),
+        "Deleted account regained details through detail reset");
+
+    boost::json::object filters{{"start", 0}, {"length", 10}, {"search", boost::json::object{{"value", uuid}}}};
+    require(accounts->searchAccounts(filters).as_object().at("data").as_array().empty(), "Directory found a deleted UUID");
+    filters["search"] = boost::json::object{{"value", "A"}};
+    const auto applications = f.identity->applications->searchApplications(filters);
+    const auto &rows = applications.as_object().at("data").as_array();
+    const auto app = std::find_if(rows.begin(), rows.end(), [](const boost::json::value &row) {
+        return DataFormat::JSON::ASSTRING(row, "appName", "") == "A";
+    });
+    require(app != rows.end() && DataFormat::JSON::ASUINT64(*app, "registeredAccounts", 0) ==
+        f.identity->applications->listApplicationAccounts("A").size(), "Directory counted deleted application members");
+    const auto dashboardAfter = f.identity->getAdminDashboard();
+    require(dashboardAfter && dashboardAfter->at("accounts").as_object().at("total").as_uint64() + 1 ==
+        dashboardBefore->at("accounts").as_object().at("total").as_uint64() &&
+        dashboardAfter->at("credentials").as_object().at("total").as_uint64() + 1 ==
+        dashboardBefore->at("credentials").as_object().at("total").as_uint64() &&
+        dashboardAfter->at("sessions").as_object().at("active").as_uint64() + 1 ==
+        dashboardBefore->at("sessions").as_object().at("active").as_uint64(), "Dashboard counted deleted identities or their records");
+
+    // Deleted administrators cannot satisfy last-administrator protection.
+    require(!accounts->removeAccount(f.client, "user-uuid", "user-uuid") &&
+        !accounts->disableAccount(f.client, "user-uuid", "user-uuid"), "Deleted administrator bypassed last-admin protection");
+    require(!accounts->removeAccount(f.client, "user-uuid", uuid) && !accounts->removeAccount(f.client, "user-uuid", "missing") &&
+        !accounts->removeAccount(f.client, "user-uuid", "00000000-0000-4000-8000-000000000000"), "Invalid removal accepted");
+    f.exec("UPDATE iam.accounts SET isAdmin=0 WHERE accountUUID='user-uuid'");
+    require(!accounts->hasValidAdminAccount(), "Deleted administrator prevented admin initialization");
+    const auto replacement = accounts->createAccount(0, AccountFlags(true, true, false, false), f.client, "user-uuid", {},
+        {{"USERNAME", "removal-login"}, {"REMOVAL_UNIQUE", "reusable-value"}});
+    require(replacement.success && replacement.accountUUID != uuid && accounts->getAccountUUIDByAccountName("removal-login") == replacement.accountUUID,
+        "Deleted account still reserves its login or unique values");
+    require(f.identity->initializeDatabase() && !accounts->doesAccountExist(uuid), "Database initialization cleared the deletion flag");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -1338,6 +1469,11 @@ int main()
         testAccountImages(*fixture);
         testAccountFieldGroups(*fixture);
         testDefaultIAMIcons(*fixture);
+        testAccountDeletion(*fixture);
+        // Keep this independent legacy fixture alive for its background collectors as well.
+        auto *legacyFixture = new Fixture(true);
+        require(legacyFixture->identity->accounts->doesAccountExist("legacy-uuid") &&
+            legacyFixture->identity->accounts->getAccountFlags("legacy-uuid").enabled, "Schema upgrade lost an existing account");
         std::cout << "Security regression tests passed\n";
         return 0;
     }

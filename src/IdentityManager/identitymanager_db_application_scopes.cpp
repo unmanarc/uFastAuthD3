@@ -86,7 +86,8 @@ std::set<ApplicationScope> IdentityManager_DB::ApplicationScopes_DB::getAccountD
     }
 
     Abstract::STRING appName, scopeId;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_appName`,`f_scopeId` FROM iam.applicationScopeAccounts WHERE `f_accountUUID`=:accountUUID;",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_appName`,`f_scopeId` FROM iam.applicationScopeAccounts "
+                                                                "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 WHERE `f_accountUUID`=:accountUUID;",
                                                                 {{":accountUUID", MAKE_VAR(STRING, accountUUID)}}, {&appName, &scopeId});
     while (i && i->isSuccessful() && i->step())
     {
@@ -298,7 +299,9 @@ std::set<std::string> IdentityManager_DB::ApplicationScopes_DB::listAccountsOnAp
     }
 
     Abstract::STRING accountUUID;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationScopeAccounts WHERE `f_scopeId`=:scopeId AND `f_appName`=:appName;",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationScopeAccounts "
+                                                                "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 "
+                                                                "WHERE `f_scopeId`=:scopeId AND `f_appName`=:appName;",
                                                                 {{":appName", MAKE_VAR(STRING, applicationScope.appName)}, {":scopeId", MAKE_VAR(STRING, applicationScope.id)}}, {&accountUUID});
     while (i && i->isSuccessful() && i->step())
     {
@@ -378,7 +381,8 @@ bool IdentityManager_DB::ApplicationScopes_DB::validateAccountDirectApplicationS
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
-    return _parent->m_sqlConnector->qSelectSingleRow("SELECT `f_accountUUID` FROM iam.applicationScopeAccounts WHERE "
+    return _parent->m_sqlConnector->qSelectSingleRow("SELECT `f_accountUUID` FROM iam.applicationScopeAccounts "
+                                                     "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 WHERE "
                                                      "`f_scopeId`=:scopeId AND `f_accountUUID`=:accountUUID AND `f_appName`=:appName;",
                                                      {{":scopeId", MAKE_VAR(STRING, applicationScope.id)},
                                                       {":appName", MAKE_VAR(STRING, applicationScope.appName)},

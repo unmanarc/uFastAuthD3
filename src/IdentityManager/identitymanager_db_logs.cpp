@@ -120,7 +120,7 @@ std::optional<boost::json::object> IdentityManager_DB::searchAdminLogs(std::stri
     const std::string base = " FROM (" + source + ") AS events WHERE 1=1" +
         (view == "current" ? " AND status IN ('active','idle')"
             " AND accountUUID<>'00000000-0000-4000-8000-000000000000'"
-            " AND EXISTS(SELECT 1 FROM iam.accounts a WHERE a.accountUUID=events.accountUUID)"
+            " AND EXISTS(SELECT 1 FROM iam.accounts a WHERE a.accountUUID=events.accountUUID AND a.isDeleted=0)"
             " AND EXISTS(SELECT 1 FROM iam.applications a WHERE a.appName=events.appName)" : "");
     std::string where;
     for (const auto field : {"accountUUID", "appName", "ip", "category", "status"})

@@ -276,7 +276,8 @@ bool IdentityManager_DB::Applications_DB::isApplicationAdmin(std::string_view ap
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::BOOL isAppAdmin;
-    if (!_parent->m_sqlConnector->qSelectSingleRow("SELECT `isAppAdmin` FROM iam.applicationAccounts WHERE "
+    if (!_parent->m_sqlConnector->qSelectSingleRow("SELECT `isAppAdmin` FROM iam.applicationAccounts "
+                                                   "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 WHERE "
                                                    "`f_accountUUID`=:accountUUID AND `f_appName`=:appName;",
                                                    {{":appName", MAKE_VAR(STRING, appName)}, {":accountUUID", MAKE_VAR(STRING, accountUUID)}},
                                                    {&isAppAdmin}))
@@ -291,7 +292,9 @@ bool IdentityManager_DB::Applications_DB::validateApplicationAccount(std::string
 {
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
-    return _parent->m_sqlConnector->qSelectSingleRow("SELECT `f_appName` FROM iam.applicationAccounts WHERE `f_accountUUID`=:accountUUID AND `f_appName`=:appName;",
+    return _parent->m_sqlConnector->qSelectSingleRow("SELECT `f_appName` FROM iam.applicationAccounts "
+                                                     "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 "
+                                                     "WHERE `f_accountUUID`=:accountUUID AND `f_appName`=:appName;",
                                                      {{":appName", MAKE_VAR(STRING, appName)}, {":accountUUID", MAKE_VAR(STRING, accountUUID)}},
                                                      {});
 }
@@ -301,7 +304,9 @@ std::set<std::string> IdentityManager_DB::Applications_DB::listApplicationAdmins
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::STRING accountUUID;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationAccounts WHERE `f_appName`=:appName AND `isAppAdmin`='1';",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationAccounts "
+                                                                "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 "
+                                                                "WHERE `f_appName`=:appName AND `isAppAdmin`='1';",
                                                                 {{":appName", MAKE_VAR(STRING, appName)}},
                                                                 {&accountUUID});
     while (i && i->isSuccessful() && i->step())
@@ -318,7 +323,8 @@ std::set<std::string> IdentityManager_DB::Applications_DB::listApplicationAccoun
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::STRING accountUUID;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationAccounts WHERE `f_appName`=:appName;",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationAccounts "
+                                                                "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 WHERE `f_appName`=:appName;",
                                                                 {{":appName", MAKE_VAR(STRING, appName)}},
                                                                 {&accountUUID});
     while (i && i->isSuccessful() && i->step())
@@ -335,7 +341,8 @@ std::set<std::string> IdentityManager_DB::Applications_DB::listAccountApplicatio
     std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     Abstract::STRING applicationName;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_appName` FROM iam.applicationAccounts WHERE `f_accountUUID`=:accountUUID;",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_appName` FROM iam.applicationAccounts "
+                                                                "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 WHERE `f_accountUUID`=:accountUUID;",
                                                                 {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
                                                                 {&applicationName});
     while (i && i->isSuccessful() && i->step())
@@ -418,7 +425,9 @@ boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const
     // Build the SQL query with WHERE clause for DataTables search
     std::string sqlQueryStr = R"(
         SELECT `appName`, `f_appCreatorAccountUUID`, `appDescription`, `appIcon`,
-            (SELECT COUNT(*) FROM iam.applicationAccounts WHERE `f_appName` = iam.applications.`appName`) AS `registeredAccounts`
+            (SELECT COUNT(*) FROM iam.applicationAccounts
+                JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0
+                WHERE `f_appName` = iam.applications.`appName`) AS `registeredAccounts`
         FROM iam.applications
         WHERE 1=1
         )";
@@ -505,6 +514,7 @@ std::vector<AccountApplicationInfo> IdentityManager_DB::Applications_DB::listAcc
         std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT a.`f_appName`, ap.`appDescription`, a.`isAppAdmin`, a.`enrollmentDate`, ap.`appIcon` "
                                                                     "FROM iam.applicationAccounts a "
                                                                     "JOIN iam.applications ap ON a.`f_appName` = ap.`appName` "
+                                                                    "JOIN iam.accounts account ON account.accountUUID=a.f_accountUUID AND account.isDeleted=0 "
                                                                     "WHERE a.`f_accountUUID` = :accountUUID;",
                                                                     {{":accountUUID", MAKE_VAR(STRING, accountUUID)}},
                                                                     {&appName, &appDescription, &isAppAdmin, &enrollmentDate, &appIcon});

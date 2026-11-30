@@ -164,7 +164,9 @@ std::set<std::string> IdentityManager_DB::ApplicationRoles_DB::getApplicationRol
     }
 
     Abstract::STRING accountUUID;
-    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationRolesAccounts WHERE `f_roleName`=:roleName AND `f_appName`=:appName;",
+    std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelect("SELECT `f_accountUUID` FROM iam.applicationRolesAccounts "
+                                                                "JOIN iam.accounts a ON a.accountUUID=f_accountUUID AND a.isDeleted=0 "
+                                                                "WHERE `f_roleName`=:roleName AND `f_appName`=:appName;",
                                                                 {{":appName", MAKE_VAR(STRING, appName)}, {":roleName", MAKE_VAR(STRING, roleName)}}, {&accountUUID});
     while (i && i->isSuccessful() && i->step())
     {

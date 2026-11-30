@@ -34,6 +34,7 @@ bool IdentityManager_DB::initializeDatabase()
                                              `isEnabled`             BOOLEAN         NOT NULL,
                                              `isBlocked`             BOOLEAN         NOT NULL,
                                              `isAccountConfirmed`    BOOLEAN         NOT NULL,
+                                             `isDeleted`             BOOLEAN         NOT NULL DEFAULT FALSE,
                                              PRIMARY KEY(`accountUUID`)
                                                                         );
                                     )",
@@ -523,6 +524,17 @@ bool IdentityManager_DB::initializeDatabase()
             LOG_APP->log0(__func__, Logs::LogLevel::CRITICAL, "Failed to execute SQL: '%s'", std::string(sql).c_str());
             success = false;
             break;
+        }
+    }
+
+    // Existing development databases retain their accounts when adopting soft deletion.
+    if (success && !m_sqlConnector->qSelectSingleRow(
+            "SELECT name FROM pragma_table_info('accounts', 'iam') WHERE name='isDeleted';", {}, {}))
+    {
+        success = m_sqlConnector->qExecuteEx("ALTER TABLE iam.accounts ADD COLUMN isDeleted BOOLEAN NOT NULL DEFAULT FALSE;");
+        if (!success)
+        {
+            LOG_APP->log0(__func__, Logs::LogLevel::CRITICAL, "Failed to add the account deletion flag");
         }
     }
 
