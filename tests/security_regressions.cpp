@@ -1447,6 +1447,53 @@ static void testAccountDeletion(Fixture &f)
     require(f.identity->initializeDatabase() && !accounts->doesAccountExist(uuid), "Database initialization cleared the deletion flag");
 }
 
+/** @brief Keep stored URL templates editable while authentication and monitoring use resolved URLs. */
+static void testApplicationURLVariables(Fixture &f)
+{
+    const auto originalConfig = Globals::pConfig;
+    Globals::pConfig.put("AppVars.TestPortalURL", "https://portal.example.test:8443");
+    auto *apps = f.identity->applications;
+    bool existed = true;
+    require(f.identity->initializeApplicationWithScheme("URL_VARIABLES", "%TestPortalURL%", "%TestPortalURL%", 1, &existed) && !existed,
+            "Initialize application with a URL template");
+    require(apps->getApplicationDescription("URL_VARIABLES") == "%TestPortalURL%", "Expanded a non-URL database field");
+    require(apps->getApplicationCallbackURI("URL_VARIABLES", false) == "%TestPortalURL%/auth/api/v1/callback" &&
+            apps->getWebLoginDefaultRedirectURIForApplication("URL_VARIABLES", false) == "%TestPortalURL%/" &&
+            apps->listWebLoginOriginUrlsFromApplication("URL_VARIABLES", false).count("%TestPortalURL%") == 1 &&
+            apps->listWebLoginAllowedRedirectURIsFromApplication("URL_VARIABLES", false).count("%TestPortalURL%/") == 1,
+            "Initialization resolved templates before storing them");
+    require(apps->getApplicationCallbackURI("URL_VARIABLES") == "https://portal.example.test:8443/auth/api/v1/callback" &&
+            apps->getWebLoginDefaultRedirectURIForApplication("URL_VARIABLES") == "https://portal.example.test:8443/" &&
+            apps->listWebLoginOriginUrlsFromApplication("URL_VARIABLES").count("https://portal.example.test:8443") == 1 &&
+            apps->listWebLoginAllowedRedirectURIsFromApplication("URL_VARIABLES").count("https://portal.example.test:8443/") == 1,
+            "Runtime URL reads did not resolve AppVars");
+
+    const auto dashboard = f.identity->getAdminDashboard();
+    require(dashboard.has_value(), "Read dashboard before URL change");
+    const auto httpBefore = dashboard->at("configuration").as_object().at("applicationsWithHttpUrls").as_uint64();
+    Globals::pConfig.put("AppVars.TestPortalURL", "http://changed.example.test");
+    require(apps->getApplicationCallbackURI("URL_VARIABLES") == "http://changed.example.test/auth/api/v1/callback",
+            "Runtime URL retained the old AppVars value");
+    const auto changedDashboard = f.identity->getAdminDashboard();
+    require(changedDashboard && changedDashboard->at("configuration").as_object().at("applicationsWithHttpUrls").as_uint64() == httpBefore + 1,
+            "Dashboard missed HTTP URLs stored as templates");
+
+    // Raw reads round-trip through administrative updates without losing the foreign-key target.
+    const auto storedRedirect = apps->getWebLoginDefaultRedirectURIForApplication("URL_VARIABLES", false);
+    require(apps->updateWebLoginDefaultRedirectURIForApplication(f.client, "user-uuid", "URL_VARIABLES", storedRedirect),
+            "Stored default redirect could not be selected again");
+    require(apps->addWebLoginAllowedRedirectURIToApplication(f.client, "user-uuid", "URL_VARIABLES", "https://literal.test/%2F?q=%UNKNOWN%") &&
+            apps->listWebLoginAllowedRedirectURIsFromApplication("URL_VARIABLES").count("https://literal.test/%2F?q=%UNKNOWN%") == 1,
+            "Literal URL encoding or unknown placeholders changed");
+    require(apps->removeWebLoginAllowedRedirectURIToApplication(f.client, "user-uuid", "URL_VARIABLES", storedRedirect) &&
+            apps->listWebLoginAllowedRedirectURIsFromApplication("URL_VARIABLES", false).count(storedRedirect) == 0,
+            "Could not remove a redirect template");
+    require(apps->removeWebLoginOriginURLToApplication(f.client, "user-uuid", "URL_VARIABLES", "%TestPortalURL%") &&
+            apps->listWebLoginOriginUrlsFromApplication("URL_VARIABLES", false).empty(), "Could not remove an origin template");
+    require(apps->removeApplication(f.client, "user-uuid", "URL_VARIABLES"), "Remove URL test application");
+    Globals::pConfig = originalConfig;
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -1470,6 +1517,7 @@ int main()
         testAccountFieldGroups(*fixture);
         testDefaultIAMIcons(*fixture);
         testAccountDeletion(*fixture);
+        testApplicationURLVariables(*fixture);
         // Keep this independent legacy fixture alive for its background collectors as well.
         auto *legacyFixture = new Fixture(true);
         require(legacyFixture->identity->accounts->doesAccountExist("legacy-uuid") &&
