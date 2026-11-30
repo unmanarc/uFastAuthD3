@@ -3,6 +3,7 @@
 #include "globals.h"
 
 #include <algorithm>
+#include <tuple>
 #include <array>
 #include <boost/algorithm/string/join.hpp>
 #include <cinttypes>
@@ -249,7 +250,8 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::getAccountDetailFieldsValu
     std::vector<std::pair<std::string, AccountDetailFieldValue>> sortedFieldValues(fieldValues.begin(), fieldValues.end());
     std::sort(sortedFieldValues.begin(),
               sortedFieldValues.end(),
-              [](const std::pair<std::string, AccountDetailFieldValue> &a, const std::pair<std::string, AccountDetailFieldValue> &b) { return a.second.orderPriority < b.second.orderPriority; });
+              [](const std::pair<std::string, AccountDetailFieldValue> &a, const std::pair<std::string, AccountDetailFieldValue> &b) { return std::make_tuple(a.second.groupName.empty(), a.second.groupOrderPriority, a.second.groupName, a.second.orderPriority, a.first)
+                  < std::make_tuple(b.second.groupName.empty(), b.second.groupOrderPriority, b.second.groupName, b.second.orderPriority, b.first); });
 
     boost::json::array result{};
     for (const auto &fieldValue : sortedFieldValues)

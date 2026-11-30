@@ -13,6 +13,7 @@
 #include "globals.h"
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <algorithm>
+#include <tuple>
 #include <boost/algorithm/string/join.hpp>
 #include <boost/json/array.hpp>
 #include <boost/json/object.hpp>
@@ -44,6 +45,11 @@ void AdminPortal_Endpoints_Accounts::addEndpoints_Accounts(const std::shared_ptr
     endpoints->addEndpoint(HTTP::Method::POST, "addAccountToApplication", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &addAccountToApplication);
     endpoints->addEndpoint(HTTP::Method::DELETE, "removeAccountFromApplication", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &removeAccountFromApplication);
     // Fields
+    endpoints->addEndpoint(HTTP::Method::GET, "listAccountDetailFieldGroups", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_READ"}, nullptr, &listAccountDetailFieldGroups);
+    endpoints->addEndpoint(HTTP::Method::POST, "createAccountDetailFieldGroup", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_WRITE"}, nullptr, &createAccountDetailFieldGroup);
+    endpoints->addEndpoint(HTTP::Method::PUT, "renameAccountDetailFieldGroup", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_WRITE"}, nullptr, &renameAccountDetailFieldGroup);
+    endpoints->addEndpoint(HTTP::Method::DELETE, "removeAccountDetailFieldGroup", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_WRITE"}, nullptr, &removeAccountDetailFieldGroup);
+    endpoints->addEndpoint(HTTP::Method::PATCH, "moveAccountDetailFieldGroup", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_WRITE"}, nullptr, &moveAccountDetailFieldGroup);
     endpoints->addEndpoint(HTTP::Method::GET, "listDetailFields", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_READ"}, nullptr, &listDetailFields);
     endpoints->addEndpoint(HTTP::Method::GET, "searchFields", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_READ"}, nullptr, &searchFields);
     endpoints->addEndpoint(HTTP::Method::POST, "createAccountDetailField", SecurityRequirements::JWT_COOKIE_AUTH, {"CONFIG_WRITE"}, nullptr, &createAccountDetailField);
@@ -460,6 +466,72 @@ APIReturn AdminPortal_Endpoints_Accounts::listDetailFields(void *context, const 
     return response;
 }
 
+/** @brief Return configured field groups, including empty groups. */
+APIReturn AdminPortal_Endpoints_Accounts::listAccountDetailFieldGroups(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    boost::json::array groups;
+    const auto storedGroups = Globals::getIdentityManager()->accounts->listAccountDetailFieldGroups();
+    if (!storedGroups)
+    {
+        return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "db_error", "Failed to load account field groups."};
+    }
+    for (const auto &group : *storedGroups)
+    {
+        groups.push_back(group.toJSON());
+    }
+    return groups;
+}
+
+/** @brief Create a group; reject invalid or duplicate names. */
+APIReturn AdminPortal_Endpoints_Accounts::createAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    const auto name = DataFormat::JSON::ASSTRING(*request.inputJSON, "groupName", "");
+    if (!Globals::getIdentityManager()->accounts->createAccountDetailFieldGroup(authClientDetails, request.jwtToken->getSubject(), name))
+    {
+        return {HTTP::Status::Code::S_409_CONFLICT, "invalid_group", "Cannot create group. Use a unique, trimmed name of 1 to 256 bytes without control characters."};
+    }
+    return {};
+}
+
+/** @brief Rename the group atomically with every field assignment. */
+APIReturn AdminPortal_Endpoints_Accounts::renameAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    const auto name = DataFormat::JSON::ASSTRING(*request.inputJSON, "groupName", "");
+    const auto newName = DataFormat::JSON::ASSTRING(*request.inputJSON, "newName", "");
+    if (newName.empty() || !Globals::getIdentityManager()->accounts->changeAccountDetailFieldGroup(authClientDetails, request.jwtToken->getSubject(), name, newName))
+    {
+        return {HTTP::Status::Code::S_409_CONFLICT, "invalid_group", "Cannot rename group. Check that it exists and the new name is valid and unique."};
+    }
+    return {};
+}
+
+/** @brief Remove only the grouping metadata, preserving the fields and account data. */
+APIReturn AdminPortal_Endpoints_Accounts::removeAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    const auto name = DataFormat::JSON::ASSTRING(*request.inputJSON, "groupName", "");
+    if (!Globals::getIdentityManager()->accounts->changeAccountDetailFieldGroup(authClientDetails, request.jwtToken->getSubject(), name, ""))
+    {
+        return {HTTP::Status::Code::S_409_CONFLICT, "invalid_group", "Cannot remove group. Move all its fields to another group first."};
+    }
+    return {};
+}
+
+/** @brief Persist a group move without altering the order of its fields. */
+APIReturn AdminPortal_Endpoints_Accounts::moveAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails)
+{
+    const auto name = DataFormat::JSON::ASSTRING(*request.inputJSON, "groupName", "");
+    const auto direction = DataFormat::JSON::ASSTRING(*request.inputJSON, "direction", "");
+    if (direction != "up" && direction != "down")
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_direction", "Direction must be up or down."};
+    }
+    if (!Globals::getIdentityManager()->accounts->moveAccountDetailFieldGroup(authClientDetails, request.jwtToken->getSubject(), name, direction == "up"))
+    {
+        return {HTTP::Status::Code::S_409_CONFLICT, "group_not_moved", "Cannot move the account field group."};
+    }
+    return {};
+}
+
 APIReturn AdminPortal_Endpoints_Accounts::searchFields(void *context, const RequestContext &request, ClientDetails &authClientDetails)
 {
     return Globals::getIdentityManager()->accounts->searchFields(*request.inputJSON);
@@ -471,6 +543,10 @@ APIReturn AdminPortal_Endpoints_Accounts::createAccountDetailField(void *context
 
     AccountDetailField fieldDetails;
     fieldDetails.fromJSON(*request.inputJSON);
+    if (fieldDetails.groupName.empty())
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_group", "Every field must belong to a group."};
+    }
     if (!AccountImage::validDefinition(fieldDetails))
     {
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image_policy", "Image fields require valid image limits and cannot be unique or used to log in."};
@@ -482,7 +558,7 @@ APIReturn AdminPortal_Endpoints_Accounts::createAccountDetailField(void *context
     }
     if (!Globals::getIdentityManager()->accounts->createAccountDetailField(authClientDetails, request.jwtToken->getSubject(), fieldName, fieldDetails))
     {
-        return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "field_already_exists", "Field already exists"};
+        return {HTTP::Status::Code::S_409_CONFLICT, "field_not_created", "Cannot create field. Check that its key is unique and its group still exists."};
     }
 
     return response;
@@ -493,6 +569,10 @@ AdminPortal_Endpoints_Accounts::APIReturn AdminPortal_Endpoints_Accounts::update
     APIReturn response;
     AccountDetailField fieldDetails;
     fieldDetails.fromJSON(*request.inputJSON);
+    if (fieldDetails.groupName.empty())
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_group", "Every field must belong to a group."};
+    }
     if (!AccountImage::validDefinition(fieldDetails))
     {
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_image_policy", "Image fields require valid image limits and cannot be unique or used to log in."};
@@ -510,6 +590,8 @@ AdminPortal_Endpoints_Accounts::APIReturn AdminPortal_Endpoints_Accounts::update
         return {};
     case IdentityManager::Accounts::UpdateAccountDetailFieldResult::FIELD_NOT_FOUND:
         return {HTTP::Status::Code::S_404_NOT_FOUND, "field_not_found", "Field not found"};
+    case IdentityManager::Accounts::UpdateAccountDetailFieldResult::INVALID_GROUP:
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_group", "Select an existing group. Every field must belong to a group."};
     case IdentityManager::Accounts::UpdateAccountDetailFieldResult::LAST_LOGIN_IDENTIFIER:
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "last_login_identifier", "Cannot disable the last login identifier field"};
     case IdentityManager::Accounts::UpdateAccountDetailFieldResult::DUPLICATE_VALUES_FOR_UNIQUE_FIELD:
@@ -610,7 +692,8 @@ APIReturn AdminPortal_Endpoints_Accounts::getAccountDetailFieldsValues(void *con
     std::vector<std::pair<std::string, AccountDetailFieldValue>> sortedFieldValues(fieldValues.begin(), fieldValues.end());
     std::sort(sortedFieldValues.begin(),
               sortedFieldValues.end(),
-              [](const std::pair<std::string, AccountDetailFieldValue> &a, const std::pair<std::string, AccountDetailFieldValue> &b) { return a.second.orderPriority < b.second.orderPriority; });
+              [](const std::pair<std::string, AccountDetailFieldValue> &a, const std::pair<std::string, AccountDetailFieldValue> &b) { return std::make_tuple(a.second.groupName.empty(), a.second.groupOrderPriority, a.second.groupName, a.second.orderPriority, a.first)
+                  < std::make_tuple(b.second.groupName.empty(), b.second.groupOrderPriority, b.second.groupName, b.second.orderPriority, b.first); });
 
     boost::json::array result{};
     for (const auto &fieldValue : sortedFieldValues)

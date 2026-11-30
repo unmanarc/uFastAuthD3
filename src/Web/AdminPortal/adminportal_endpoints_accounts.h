@@ -24,6 +24,16 @@ protected:
     static APIReturn removeAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails);
 
     // Fields:
+    /** @brief List account field groups for configuration selectors. */
+    static APIReturn listAccountDetailFieldGroups(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Create a named group using configuration write permissions. */
+    static APIReturn createAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Rename a group and update its field assignments. */
+    static APIReturn renameAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Delete a group while retaining its fields and account values. */
+    static APIReturn removeAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails);
+    /** @brief Move an account field group one position up or down. */
+    static APIReturn moveAccountDetailFieldGroup(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn listDetailFields(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn searchFields(void *context, const RequestContext &request, ClientDetails &authClientDetails);
     static APIReturn createAccountDetailField(void *context, const RequestContext &request, ClientDetails &authClientDetails);
