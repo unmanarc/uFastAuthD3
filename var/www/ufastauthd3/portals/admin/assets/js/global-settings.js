@@ -114,7 +114,6 @@
                 }
                 container.append(label, input);
             }
-            container.append(element('small', 'Requires restart', 'd-block text-muted'));
             if (setting.key === 'UserInfo.DisplayFormat') {
                 // Split braces so MantidsLang never interprets the example as a template tag.
                 container.append(element('small', 'Use account field tags, for example ' + '{{' + 'FIRSTNAME}} ' + '{{' + 'LASTNAME}} - ' + '{{' + 'USERNAME}}.', 'd-block text-muted'));
