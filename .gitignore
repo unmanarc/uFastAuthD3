@@ -95,3 +95,6 @@ ltmain.sh
 TODO.md
 ^package\.json$
 ^package-lock\.json$
+
+# Portal-managed global configuration
+etc/ufastauthd3/global-settings.generated.conf

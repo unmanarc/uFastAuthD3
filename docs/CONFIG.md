@@ -75,6 +75,53 @@ The complete configuration consists of the following files:
 
 The main configuration file (`ufastauthd3.conf`) defines global settings and includes the web service configurations.
 
+### Global settings in the administration portal
+
+Open **Settings → Global settings** (`/global-settings`) to manage registration
+policies, `UserInfo.DisplayFormat`, resource monitoring and the login
+authentication timeout. Reading requires `CONFIG_READ`; saving and restarting
+require `CONFIG_WRITE`. Public self-registration is not implemented yet; its
+policy switches do not activate a registration endpoint.
+
+At first startup the daemon creates `global-settings.generated.conf` beside
+`ufastauthd3.conf` and appends an absolute `#include` to the main configuration.
+The configuration directory must be writable by the daemon for initial setup and
+subsequent saves. Generated files use mode `0600` and are replaced atomically.
+Keep the generated file with the main configuration when backing up a deployment.
+When the configuration directory is relocated, the daemon updates its managed
+include to the new absolute path at startup.
+
+The generated file contains a dedicated `GlobalSettings` subtree. At startup,
+validated settings from this subtree override their original paths in the loaded
+configuration. The original values seed the generated file on first use.
+`AppVars`, backend paths, TLS credentials and listener settings stay in the manual
+configuration and are never exposed by this editor.
+
+Every current setting requires a restart. The page shows saved values, any
+corresponding active values that differ, and the pending restart count. Saving
+does not modify the running configuration. Concurrent saves use a revision check;
+a stale editor must reload before saving. Restoring all active values clears the
+restart notice.
+
+The resource monitor supports `Enabled` (default `true`), `SamplesPerSeries`
+(1–3000, default 300), `FastIntervalSeconds` (1–60, default 3),
+`MinuteIntervalSeconds` (1–3600, default 60), and `HourIntervalSeconds`
+(1–86400, default 3600). History identifiers remain `3s`, `1m`, and `60m` for API
+compatibility; responses report their actual `intervalSeconds`, and the Performance
+page uses that interval for labels, chart spacing and polling. Restarting clears
+in-memory resource history. `AuthenticationTimeout` is limited to 30–3600 seconds.
+Display formats accept up to 512 bytes of single-line text and use existing account
+field tags such as `{{FIRSTNAME}}`, `{{LASTNAME}}`, and `{{USERNAME}}`.
+
+**Restart service** asks for confirmation and then re-executes the current Linux
+process after a two-second response window. This retains its PID, launch arguments,
+working directory and environment, while closing internal descriptors on exec.
+The one-shot `createnewadmin` option is disabled for the restarted process.
+This requires Linux `close_range` with `CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC`
+(Linux 5.11 or later) and `/proc/self/exe`. A failed restart is logged, leaves the
+current service running, and keeps saved settings pending. The page automatically polls for the restarted service and reloads when the new
+process is ready. It reports a failed restart or a two-minute reconnection timeout.
+
 ### AppVars Section
 
 Edit deployment values in `AppVars` in `ufastauthd3.conf`. All five web services
