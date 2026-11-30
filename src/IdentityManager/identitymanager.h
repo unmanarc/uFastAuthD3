@@ -74,10 +74,15 @@ public:
 
         /////////////////////////////////////////////////////////////////////////////////
         // account:
+        /** @brief Atomically create account details, memberships and optional initial credentials. */
         virtual CreateAccountResult createAccount(time_t expirationDate, // Note: use 1 to create an expired account.
                                                   const AccountFlags &accountFlags, const ClientDetails &clientDetails, std::string_view performedBy, const std::map<std::string,ApplicationDef> &appDefs,
-                                                  const std::map<std::string, std::string> &detailFieldsValues)
+                                                  const std::map<std::string, std::string> &detailFieldsValues,
+                                                  const std::map<uint32_t, Credential> &initialCredentials = {})
             = 0;
+
+        /** @brief Suggest an available value that satisfies the field's current validator. */
+        virtual std::optional<std::string> suggestAvailableFieldValue(std::string_view fieldName, std::string_view value) = 0;
 
         // Listing:
         /** @brief Return whether the account exists and has not been deleted. */
@@ -542,6 +547,8 @@ public:
                 return boost::json::object{
                     {"canAdminModifyApplicationSecurityContext", canAdminModifyApplicationSecurityContext},
                     {"canUserAutoRegister",                      canUserAutoRegister},
+                    {"enrollOnRegistration",                     enrollOnRegistration},
+                    {"defaultRegistrationRole",                  defaultRegistrationRole},
                     {"useEmbeddedInPortalAuthentication",        useEmbeddedInPortalAuthentication},
                     {"appSyncEnabled",                           appSyncEnabled},
                     {"appSyncCanRetrieveAppAccountsList",        appSyncCanRetrieveAppAccountsList},
@@ -553,6 +560,8 @@ public:
             {
                 canAdminModifyApplicationSecurityContext = DataFormat::JSON::ASBOOL(root, "canAdminModifyApplicationSecurityContext", false);
                 canUserAutoRegister = DataFormat::JSON::ASBOOL(root, "canUserAutoRegister", false);
+                enrollOnRegistration = DataFormat::JSON::ASBOOL(root, "enrollOnRegistration", false);
+                defaultRegistrationRole = DataFormat::JSON::ASSTRING(root, "defaultRegistrationRole", "");
                 appSyncEnabled = DataFormat::JSON::ASBOOL(root, "appSyncEnabled", false);
                 useEmbeddedInPortalAuthentication = DataFormat::JSON::ASBOOL(root, "useEmbeddedInPortalAuthentication", false);
                 appSyncCanRetrieveAppAccountsList = DataFormat::JSON::ASBOOL(root, "appSyncCanRetrieveAppAccountsList", false);
@@ -563,10 +572,13 @@ public:
             {
                 return "adminModifySecurity=" + std::to_string(canAdminModifyApplicationSecurityContext) + ", autoRegister=" + std::to_string(canUserAutoRegister)
                        + ", useEmbeddedInPortalAuth=" + std::to_string(useEmbeddedInPortalAuthentication) + ", syncEnabled=" + std::to_string(appSyncEnabled)
-                       + ", syncCanRetrieveAccounts=" + std::to_string(appSyncCanRetrieveAppAccountsList) + ", keepMeSignedIn=" + std::to_string(allowKeepMeSignedIn);
+                       + ", syncCanRetrieveAccounts=" + std::to_string(appSyncCanRetrieveAppAccountsList) + ", keepMeSignedIn=" + std::to_string(allowKeepMeSignedIn)
+                       + ", enrollOnRegistration=" + std::to_string(enrollOnRegistration) + ", defaultRegistrationRole=" + defaultRegistrationRole;
             }
             bool canAdminModifyApplicationSecurityContext = false;
             bool canUserAutoRegister = false;
+            bool enrollOnRegistration = false; ///< Enroll new self-registered accounts automatically.
+            std::string defaultRegistrationRole; ///< Optional role granted on initial registration.
             bool useEmbeddedInPortalAuthentication = false;
             bool appSyncEnabled = false;
             bool appSyncCanRetrieveAppAccountsList = false;

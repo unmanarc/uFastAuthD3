@@ -143,9 +143,11 @@ bool IdentityManager::initializeApplicationWithScheme(std::string_view appName, 
 
     if (!applications->doesApplicationExist(appName))
     {
+        Applications::ApplicationAttributes attributes;
+        attributes.enrollOnRegistration = appName == IAM_USRPORTAL_APPNAME;
         result = result
             && applications->createApplication(clientDetails, performedByUUID, appName, appDescription, appURL, Mantids30::Core::Helpers::Random::createRandomString(32), performedByUUID,
-                                               Applications::ApplicationAttributes(), true);
+                                               attributes, true);
         *alreadyExist = false;
     }
     else

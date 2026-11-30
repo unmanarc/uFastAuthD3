@@ -58,7 +58,11 @@ public:
         // Account Management
         CreateAccountResult createAccount(time_t expirationDate, // Note: use 1 to create an expired account.
                                           const AccountFlags &accountFlags, const ClientDetails &clientDetails, std::string_view performedBy, const std::map<std::string, ApplicationDef> &appDefs,
-                                          const std::map<std::string, std::string> &detailFieldsValues) override;
+                                          const std::map<std::string, std::string> &detailFieldsValues,
+                                          const std::map<uint32_t, Credential> &initialCredentials = {}) override;
+
+        /** @brief Find an unused alternative without revealing another account's identity. */
+        std::optional<std::string> suggestAvailableFieldValue(std::string_view fieldName, std::string_view value) override;
 
         bool removeAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID) override;
         bool doesAccountExist(std::string_view accountUUID) override;

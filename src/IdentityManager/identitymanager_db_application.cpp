@@ -163,6 +163,16 @@ bool IdentityManager_DB::Applications_DB::updateApplicationAttributes(const Clie
                                                                       const ApplicationAttributes &appAttributes)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    if (!appAttributes.defaultRegistrationRole.empty())
+    {
+        Abstract::STRING role;
+        if (!_parent->m_sqlConnector->qSelectSingleRow(
+            "SELECT roleName FROM iam.applicationRoles WHERE f_appName=:app AND roleName=:role;",
+            {{":app", MAKE_VAR(STRING, appName)}, {":role", MAKE_VAR(STRING, appAttributes.defaultRegistrationRole)}}, {&role}))
+        {
+            return false;
+        }
+    }
     bool result = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.applications SET "
                                                       "`appAttributesJSON`=:appAttributesJSON WHERE `appName`=:appName;",
                                                       {{":appName", MAKE_VAR(STRING, appName)}, {":appAttributesJSON", MAKE_VAR(STRING, DataFormat::JSON::toString(appAttributes.toJSON()))}});
@@ -188,6 +198,11 @@ std::optional<IdentityManager::Applications::ApplicationAttributes> IdentityMana
         DataFormat::JSON::Reader reader;
         reader.parse(appAttributesJSON.getValue(), root);
         attrs.fromJSON(root);
+        // Older User Portal definitions inherit automatic enrollment until explicitly configured.
+        if (appName == IAM_USRPORTAL_APPNAME && !DataFormat::JSON::HAS_MEMBER(root, "enrollOnRegistration"))
+        {
+            attrs.enrollOnRegistration = true;
+        }
         return attrs;
     }
     return std::nullopt;

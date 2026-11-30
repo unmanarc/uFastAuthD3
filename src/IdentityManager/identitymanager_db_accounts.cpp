@@ -79,10 +79,16 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
 }
 
 CreateAccountResult IdentityManager_DB::Accounts_DB::createAccount(time_t expirationDate, const AccountFlags &accountFlags, const ClientDetails &clientDetails, std::string_view performedBy,
-                                                                   const std::map<std::string, ApplicationDef> &appDefs, const std::map<std::string, std::string> &detailFieldsValues)
+                                                                   const std::map<std::string, ApplicationDef> &appDefs, const std::map<std::string, std::string> &detailFieldsValues,
+                                                                   const std::map<uint32_t, Credential> &initialCredentials)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
     DB::Common::Transaction tg(*_parent->m_sqlConnector);
+
+    if (!tg.isValid())
+    {
+        return {};
+    }
 
     std::string accountUUID = Core::Helpers::Random::createUUIDv4();
 
@@ -177,6 +183,35 @@ CreateAccountResult IdentityManager_DB::Accounts_DB::createAccount(time_t expira
         }
     }
 
+    // Initial passwords participate in the same transaction as profile uniqueness checks.
+    for (const auto &[slotId, credential] : initialCredentials)
+    {
+        if (!r)
+        {
+            break;
+        }
+        Abstract::UINT32 function;
+        r = credential.slotDetails.passwordFunction.has_value() && !credential.hash.empty() &&
+            _parent->m_sqlConnector->qSelectSingleRow("SELECT function FROM iam.authenticationSlots WHERE slotId=:slot;",
+                {{":slot", MAKE_VAR(UINT32, slotId)}}, {&function}) &&
+            function.getValue() == static_cast<uint32_t>(*credential.slotDetails.passwordFunction);
+        if (r)
+        {
+            r = _parent->m_sqlConnector->qExecuteEx(
+                "INSERT INTO iam.accountCredentials(f_AuthSlotId,f_accountUUID,hash,expiration,salt,mustChange) "
+                "VALUES(:slot,:account,:hash,:expiration,:salt,:mustChange);",
+                {{":slot", MAKE_VAR(UINT32, slotId)}, {":account", MAKE_VAR(STRING, accountUUID)},
+                 {":hash", MAKE_VAR(STRING, credential.hash)}, {":expiration", MAKE_VAR(DATETIME, credential.expirationTimestamp)},
+                 {":salt", MAKE_VAR(STRING, Core::Helpers::Encoders::toHex(credential.ssalt, 4))},
+                 {":mustChange", MAKE_VAR(BOOL, credential.mustChange)}});
+        }
+        if (r)
+        {
+            _parent->logSecurityEventOnAccountCredentials(accountUUID, slotId, SecurityEventAction::CREATE,
+                "Initial registration credential created", performedBy, clientDetails);
+        }
+    }
+
     if (r)
     {
         return tg.finalize(true) ? result : CreateAccountResult{false, "", {}};
@@ -188,6 +223,48 @@ CreateAccountResult IdentityManager_DB::Accounts_DB::createAccount(time_t expira
         result.accountUUID = "";
         return result;
     }
+}
+
+std::optional<std::string> IdentityManager_DB::Accounts_DB::suggestAvailableFieldValue(std::string_view fieldName, std::string_view value)
+{
+    std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
+    const auto fields = _listAccountDetailFields();
+    const auto field = fields.find(std::string(fieldName));
+    if (field == fields.end() || value.empty() || value.size() > 1024 ||
+        field->second.fieldType == "IMAGE" || field->second.fieldType == "PASSWORD")
+    {
+        return std::nullopt;
+    }
+    for (unsigned attempt = 0; attempt < 10; ++attempt)
+    {
+        std::string candidate(value);
+        const std::string suffix = Core::Helpers::Random::createUUIDv4().substr(0, 6);
+        const auto at = candidate.find('@');
+        candidate.insert(at == std::string::npos ? candidate.size() : at,
+                         (at == std::string::npos ? "" : "+") + suffix);
+        try
+        {
+            const std::string validator(field->second.getRegexpValidatorText());
+            if (!validator.empty() && !boost::regex_search(candidate, boost::regex(validator)))
+            {
+                continue;
+            }
+        }
+        catch (const boost::regex_error &)
+        {
+            return std::nullopt;
+        }
+        Abstract::INT32 count;
+        if (_parent->m_sqlConnector->qSelectSingleRow(
+            "SELECT COUNT(*) FROM iam.accountDetailValues v JOIN iam.accountDetailFields f ON f.fieldName=v.f_fieldName "
+            "WHERE v.value=:value AND (f.fieldName=:field OR (:login=1 AND f.isLoginIdentifier=1));",
+            {{":value", MAKE_VAR(STRING, candidate)}, {":field", MAKE_VAR(STRING, fieldName)},
+             {":login", MAKE_VAR(BOOL, field->second.isLoginIdentifier)}}, {&count}) && count.getValue() == 0)
+        {
+            return candidate;
+        }
+    }
+    return std::nullopt;
 }
 
 /** @brief Atomically remove account details and retain the account and its relationships for history. */
@@ -472,6 +549,12 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchAccounts(const boost::
     std::string searchValue (DataFormat::JSON::ASSTRING(DataFormat::JSON::MEMBER_OR_NULL(dataTablesFilters,"search"), "value", ""));
     std::string whereFilters;
 
+    // This fixed predicate is shared by the dedicated unconfirmed-account queue.
+    if (DataFormat::JSON::ASBOOL(dataTablesFilters, "unconfirmedOnly", false))
+    {
+        whereFilters = "iam.accounts.isAccountConfirmed=0";
+    }
+
     // Build the SQL query with WHERE clause for DataTables search
 
     std::string sqlQueryStr = R"(
@@ -508,6 +591,10 @@ boost::json::value IdentityManager_DB::Accounts_DB::searchAccounts(const boost::
     if (!searchValue.empty())
     {
         searchValue = "%" + searchValue + "%";
+        if (!whereFilters.empty())
+        {
+            whereFilters += " AND ";
+        }
         whereFilters += "(iam.accounts.accountUUID LIKE :SEARCHWORDS OR EXISTS ("
                         "SELECT 1 FROM iam.accountDetailValues vadv "
                         "WHERE vadv.f_accountUUID = iam.accounts.accountUUID "
