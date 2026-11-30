@@ -482,6 +482,26 @@ def check_session_history(page, state):
     page.wait_for_function('accountSessions.rows().data().length === 3')
 
 
+def check_application_directory(page):
+    """Type into the real search control and verify encoded requests and rendered results."""
+    search = page.locator('#applicationsTable_wrapper input[type="search"]')
+    for query, expected in [('Analytics', 1), ('unmatched + % &', 0), ('', 3)]:
+        with page.expect_response('**/api/v1/searchApplications*') as pending:
+            search.fill(query)
+        response = pending.value
+        arguments = json.loads(unquote(urlparse(response.url).query))
+        assert arguments['search']['value'] == query, 'Application search lost the typed query'
+        assert arguments['start'] == 0, 'Application search did not reset pagination'
+        page.wait_for_function('''expected => {
+            const table = new DataTable.Api('#applicationsTable');
+            return table.rows().count() === expected && table.page.info().recordsDisplay === expected;
+        }''', arg=expected)
+        if expected == 1:
+            assert page.locator('#applicationsTable tbody').inner_text().startswith(' Analytics')
+        elif expected == 0:
+            assert 'No matching records' in page.locator('#applicationsTable tbody').inner_text()
+
+
 def check_portal(browser, portal_name, screenshots):
     """Exercise both viewport layouts, navigation, table search, modals, and feedback."""
     context = browser.new_context(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
@@ -532,6 +552,7 @@ def check_portal(browser, portal_name, screenshots):
         if screenshots and name in ('accounts', 'account-fields', 'dashboard', 'settings'):
             page.screenshot(path=str(screenshots / f'{portal_name}-{name}-desktop.png'), full_page=True)
         if portal_name == 'admin' and name == 'applications':
+            check_application_directory(page)
             # Inspect the long tab list without issuing editor API writes or populating data.
             page.evaluate("bootstrap.Modal.getOrCreateInstance(document.querySelector('#modalEditApplication')).show()")
             tabs = page.locator('#modalEditApplication #myTab')

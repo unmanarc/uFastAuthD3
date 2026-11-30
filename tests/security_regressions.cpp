@@ -399,6 +399,85 @@ struct ApplicationEndpoints : AdminPortal_Endpoints_Applications
     using AdminPortal_Endpoints_Applications::addEndpoints_Applications;
 };
 
+/** @brief Verify application search filters rows and preserves counts, ordering and pagination. */
+static void testApplicationDirectory(Fixture &f)
+{
+    auto endpoints = std::make_shared<Endpoints>();
+    ApplicationEndpoints::addEndpoints_Applications(endpoints);
+    // Exercise the browser's encoded GET query through real endpoint dispatch,
+    // without explicitInputJSON bypassing HTTP argument decoding.
+    const auto search = [&](const boost::json::object &arguments) {
+        HTTPv1_Base::Request http;
+        const std::string requestLine = "GET /api/v1/searchApplications?" +
+            Core::Helpers::Encoders::toURL(boost::json::serialize(arguments)) + " HTTP/1.1\r\n";
+        require(http.requestLine.writeIntoSubParser(requestLine.data(), requestLine.size()).has_value(),
+                "Parse application search request line");
+        RequestContext request;
+        request.clientRequest = &http;
+        Server::WebRESTFul::Security::ReceivedAuth authenticated;
+        authenticated.hasVerifiedJWTAccessTokenCookie = true;
+        APIReturn response;
+        require(endpoints->handleEndpoint(Method::GET, "searchApplications", request, {"APP_READ"}, false,
+                    authenticated, &response) == Endpoints::HandleResult::SUCCESS && !response.hasError(),
+                "Dispatch application directory GET query");
+        return *response.responseJSON();
+    };
+    boost::json::object filters{
+        {"draw", 7}, {"start", 0}, {"length", 10},
+        {"columns", boost::json::array{boost::json::object{{"data", "appName"}},
+                                        boost::json::object{{"data", "registeredAccounts"}}}},
+        {"order", boost::json::array{boost::json::object{{"column", 0}, {"dir", "asc"}}}},
+        {"search", boost::json::object{{"value", ""}}}
+    };
+    const auto baseline = search(filters);
+    const auto total = DataFormat::JSON::ASUINT64(baseline, "recordsTotal", 0) + 2;
+    f.exec("INSERT INTO iam.accounts(accountUUID,expiration,isAdmin,isEnabled,isBlocked,isAccountConfirmed) "
+           "VALUES('search-owner','9999-12-31 23:59:59',0,1,0,1)");
+    f.exec("INSERT INTO iam.applications(appName,f_appCreatorAccountUUID,appDescription,apiKey) VALUES"
+           "('DirectoryAlpha','search-owner','Unique description needle','directory-alpha'),"
+           "('DirectoryBeta','search-owner','Other description','directory-beta')");
+    f.exec("INSERT INTO iam.applicationAccounts(f_accountUUID,f_appName) VALUES('user-uuid','DirectoryAlpha')");
+
+    // Include applications without enrolled accounts and retain the unfiltered total.
+    for (const std::string term : {"Directory", "search-owner", "description"})
+    {
+        filters["search"] = boost::json::object{{"value", term}};
+        const auto result = search(filters);
+        const auto &rows = result.as_object().at("data").as_array();
+        require(rows.size() == 2 && DataFormat::JSON::ASUINT64(result, "recordsFiltered", 0) == 2,
+                "Application search did not filter by " + term);
+        require(DataFormat::JSON::ASUINT64(result, "recordsTotal", 0) == total, "Application search changed the total");
+        require(DataFormat::JSON::ASUINT64(result, "draw", 0) == 7, "Application search lost the draw counter");
+        require(DataFormat::JSON::ASSTRING(rows[0], "appName", "") == "DirectoryAlpha" &&
+                    DataFormat::JSON::ASSTRING(rows[1], "appName", "") == "DirectoryBeta", "Application name ordering failed");
+        require(DataFormat::JSON::ASUINT64(rows[0], "registeredAccounts", 0) == 1 &&
+                    DataFormat::JSON::ASUINT64(rows[1], "registeredAccounts", 99) == 0, "Search changed enrolled-account counts");
+    }
+
+    filters["search"] = boost::json::object{{"value", "needle"}};
+    const auto description = search(filters);
+    require(DataFormat::JSON::ASUINT64(description, "recordsFiltered", 0) == 1 &&
+                description.as_object().at("data").as_array().size() == 1, "Description search failed");
+    filters["search"] = boost::json::object{{"value", "missing-directory-application"}};
+    const auto missing = search(filters);
+    require(DataFormat::JSON::ASUINT64(missing, "recordsFiltered", 99) == 0 &&
+                missing.as_object().at("data").as_array().empty(), "Unmatched search returned applications");
+
+    filters["search"] = boost::json::object{{"value", "Directory"}};
+    filters["order"] = boost::json::array{boost::json::object{{"column", 1}, {"dir", "desc"}}};
+    filters["length"] = 1;
+    filters["start"] = 1;
+    const auto page = search(filters);
+    const auto &rows = page.as_object().at("data").as_array();
+    require(rows.size() == 1 && DataFormat::JSON::ASSTRING(rows[0], "appName", "") == "DirectoryBeta" &&
+                DataFormat::JSON::ASUINT64(page, "recordsFiltered", 0) == 2, "Filtered ordering or pagination failed");
+
+    // Restore the shared fixture for subsequent endpoint checks.
+    f.exec("DELETE FROM iam.applicationAccounts WHERE f_appName='DirectoryAlpha'");
+    f.exec("DELETE FROM iam.applications WHERE f_appCreatorAccountUUID='search-owner'");
+    f.exec("DELETE FROM iam.accounts WHERE accountUUID='search-owner'");
+}
+
 /** @brief Exercise nullable images through storage, admin, public login and authenticated AppSync. */
 static void testApplicationBranding(Fixture &f)
 {
@@ -1031,6 +1110,7 @@ int main()
         testSessions(*fixture);
         testSessionHistory(*fixture);
         testLastLoginDetails(*fixture);
+        testApplicationDirectory(*fixture);
         testApplicationBranding(*fixture);
         testAccountFieldDirectory(*fixture);
         testAccountImages(*fixture);

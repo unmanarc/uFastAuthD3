@@ -395,6 +395,7 @@ bool IdentityManager_DB::Applications_DB::setAccountAsApplicationAdmin(const Cli
     return _setAccountAsApplicationAdmin(clientDetails, performedBy, appName, accountUUID, isAppAdmin);
 }
 
+/** @brief Search and paginate the application directory using DataTables filters. */
 boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const boost::json::value &dataTablesFilters)
 {
     boost::json::object result{
@@ -407,7 +408,7 @@ boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const
     uint64_t offset = DataFormat::JSON::ASUINT64(dataTablesFilters, "start", 0);
     uint64_t limit = DataFormat::JSON::ASUINT64(dataTablesFilters, "length", 0);
 
-    // Manejo de ordenamiento (order)
+    // Apply the requested DataTables column ordering.
     std::string orderByStatement = DataFormat::JSON::DataTables::getOrderByStatement(dataTablesFilters);
 
     // Extract the search value from dataTablesFilters
@@ -419,7 +420,11 @@ boost::json::value IdentityManager_DB::Applications_DB::searchApplications(const
         SELECT `appName`, `f_appCreatorAccountUUID`, `appDescription`, `appIcon`,
             (SELECT COUNT(*) FROM iam.applicationAccounts WHERE `f_appName` = iam.applications.`appName`) AS `registeredAccounts`
         FROM iam.applications
+        WHERE 1=1
         )";
+
+    // The filtering helper targets the last WHERE clause. Keep an outer WHERE
+    // so search filters affect applications, not the registered-account subquery.
 
     // Add WHERE clause for search term if provided
     if (!searchValue.empty())
