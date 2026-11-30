@@ -1,0 +1,36 @@
+{{#render[/includes/inc.main.header.html]!}}
+{{#render[/includes/inc.layout.leftpanel.header.html]!}}
+{{#render[/includes/inc.navigation.html]!}}
+{{#render[/includes/inc.layout.leftpanel.middle.html]!}}
+<script>
+  document.getElementById('apptitle').textContent = 'Global settings';
+  document.getElementById('pageDescription').textContent = 'Manage service policies, user display names and resource monitoring.';
+</script>
+
+<div id="global-settings" aria-busy="true">
+  <div class="d-flex justify-content-end mb-3">
+    <button class="btn btn-outline-danger" type="button" id="settings-restart" disabled>Restart service…</button>
+  </div>
+  <div id="settings-error" class="alert alert-danger" role="alert" hidden></div>
+  <div id="settings-status" class="alert alert-info" role="status">Loading global settings…</div>
+  <div id="settings-restart-notice" class="alert alert-warning" role="status" hidden></div>
+  <p class="text-muted">Each setting below requires a service restart. Saved values and active values are shown separately when they differ.</p>
+  <form id="global-settings-form">
+    <fieldset id="settings-fields" disabled></fieldset>
+    <div class="d-flex flex-wrap gap-2 mb-4">
+      <button class="btn btn-primary" id="settings-save" type="submit" disabled>Save</button>
+      <button class="btn btn-primary" id="settings-save-restart" type="submit" disabled>Save and restart</button>
+      <button class="btn btn-outline-secondary" id="settings-reload" type="button" disabled>Reload saved settings</button>
+    </div>
+  </form>
+  <div class="modal fade" id="restart-confirmation" tabindex="-1" aria-labelledby="restart-confirmation-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title fs-5" id="restart-confirmation-title">Restart uFastAuthD3?</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">The service will briefly disconnect while it restarts and loads the saved configuration.</div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="button" id="settings-confirm-restart" class="btn btn-danger">Restart now</button></div>
+    </div></div>
+  </div>
+</div>
+<script src="/assets/js/global-settings.js"></script>
+{{#render[/includes/inc.layout.leftpanel.footer.html]!}}
+{{#render[/includes/inc.main.footer.html]!}}
