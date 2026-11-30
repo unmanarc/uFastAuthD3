@@ -12,6 +12,7 @@
 #include "Web/AdminPortal/adminportal_endpoints_authcontroller.h"
 #include "Web/AdminPortal/adminportal_endpoints_monitoring.h"
 #include "Web/AdminPortal/adminportal_endpoints_logs.h"
+#include "Web/AdminPortal/adminportal_endpoints_settings.h"
 
 #include <Mantids30/DataFormat/JSON/json.h>
 
@@ -28,6 +29,7 @@ class AdminPortal_Endpoints : private AdminPortal_Endpoints_Accounts,
                               private AdminPortal_Endpoints_ApplicationActivities,
                               private AdminPortal_Endpoints_Monitoring,
                               private AdminPortal_Endpoints_Logs,
+                              private AdminPortal_Endpoints_Settings,
                               private AccountImages_Endpoints
 {
 public:

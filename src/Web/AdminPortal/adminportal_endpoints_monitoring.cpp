@@ -39,6 +39,10 @@ AdminPortal_Endpoints_Monitoring::APIReturn AdminPortal_Endpoints_Monitoring::ge
     {
         return {Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_resolution", "Resolution must be 3s, 1m or 60m"};
     }
+    if (!Globals::pConfig.get<bool>("ResourceMonitor.Enabled", true))
+    {
+        return {Protocol::HTTP::Status::Code::S_503_SERVICE_UNAVAILABLE, "resources_disabled", "Resource monitoring is disabled in Global settings"};
+    }
     try
     {
         // Copy an existing history; API reads never trigger OS sampling.

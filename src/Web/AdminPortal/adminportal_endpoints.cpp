@@ -8,6 +8,7 @@ void AdminPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpo
     addEndpoints_ProfileImages(endpoints);
     addEndpoints_Monitoring(endpoints);
     addEndpoints_Logs(endpoints);
+    addEndpoints_Settings(endpoints);
     addEndpoints_AccountCredentials(endpoints);
     addEndpoints_Accounts(endpoints);
     addEndpoints_Scopes(endpoints);
