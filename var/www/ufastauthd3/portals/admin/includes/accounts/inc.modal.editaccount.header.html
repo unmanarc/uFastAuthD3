@@ -3,6 +3,7 @@
     let accountSelectionVersion = 0;
     let accountNameReadVersion = 0;
     let accountDetailsReadVersion = 0;
+    let accountPrivilegesReadVersion = 0;
     let accountCredentialsReadVersion = 0;
 </script>
 
@@ -28,6 +29,11 @@
                                     <button class="nav-link active" id="details-tab" data-bs-toggle="tab"
                                         href="#details" type="button" role="tab" aria-controls="details"
                                         aria-selected="true">Details</button>
+                                </li>
+                                <li class="nav-item">
+                                    <button class="nav-link" id="account-privileges-tab" data-bs-toggle="tab"
+                                        data-bs-target="#account-privileges" type="button" role="tab"
+                                        aria-controls="account-privileges" aria-selected="false">Account Privileges</button>
                                 </li>
                                 <li class="nav-item">
                                     <button class="nav-link" id="applications-tab" data-bs-toggle="tab"

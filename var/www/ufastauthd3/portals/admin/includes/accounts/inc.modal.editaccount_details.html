@@ -6,70 +6,11 @@
 </script>
 <div class="tab-pane show active" id="details" role="tabpanel" aria-labelledby="details-tab"
     style="min-height: 500px;">
-    <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
-        <tr>
-            <td>
-                <div class="card" style="text-align: center;">
-                    <div class="card-header">
-                        Account Details Fields
-                    </div>
-                    <div class="card-body">
-                        <table width=100% style=" border-spacing: 10px;   border-collapse: separate;" id="detailsTable">
-                            <!-- Dynamic fields will be inserted here -->
-                        </table>
-                    </div>
-                </div>
-                <br>
-                <div class="card" style="text-align: center;">
-                    <div class="card-header">
-                        Account Privileges
-                    </div>
-                    <div class="card-body">
-                        <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
-                            <tr valign=top>
-                                <td width=50%>
-                                    <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
-                                        <tr>
-                                            <td align=""></td>
-                                            <td align="right">Account Enabled: <input type="checkbox" value=""
-                                                    id="isEnabledEdit" onchange="displayUpdateFunction()"></td>
-                                        </tr>
-                                        <tr>
-                                            <td align=""></td>
-                                            <td align="right">Account Confirmed: <input type="checkbox" value=""
-                                                    id="isConfirmedEdit" onchange="displayUpdateFunction()"></td>
-                                        </tr>
-                                    </table>
-                                </td>
-                                <td width=50%>
-                                    <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
-                                        <tr>
-                                            <td align=""></td>
-                                            <td align="right">Administrator: <input type="checkbox" value=""
-                                                    id="isAdminEdit" onchange="displayUpdateFunction()"></td>
-                                        </tr>
-                                        <tr>
-                                            <td align=""></td>
-                                            <td align="right">Account Blocked: <input type="checkbox" value=""
-                                                    id="isBlockedEdit" onchange="displayUpdateFunction()"></td>
-                                        </tr>
-                                    </table>
-                                </td>
-                            </tr>
-                        </table>
-                    </div>
-                </div>
-            </td>
-        </tr>
-        <tr>
-            <td colspan="2" align="right" id="modifyButtons" style="display:none;">
-                <button type="button" class="btn btn-dark" onclick="javascript:realoadAccountDetails()">Discard
-                    Changes</button>
-                <button type="button" class="btn btn-primary oldwarn" onclick="javascript:modifyAccountDetails()">Update Account
-                    Details</button>
-            </td>
-        </tr>
-    </table>
+    <div id="detailsTable"></div>
+    <div id="modifyButtons" class="text-end" style="display:none;">
+        <button type="button" class="btn btn-dark" onclick="realoadAccountDetails()">Discard Changes</button>
+        <button type="button" class="btn btn-primary oldwarn" onclick="modifyAccountDetails()">Update Account Details</button>
+    </div>
 </div>
 
 
@@ -142,30 +83,9 @@
             }),
             success: function (response, textStatus, xhr) {
                 accountImages.refresh();
-                $.ajax({
-                    url: '/api/v1/changeAccountFlags',
-                    type: 'PATCH',
-                    contentType: 'application/json',
-                    data: JSON.stringify({
-                        accountUUID: currentAccountUUID,
-                        flags: {
-                            enabled: document.getElementById('isEnabledEdit').checked,
-                            confirmed: document.getElementById('isConfirmedEdit').checked,
-                            admin: document.getElementById('isAdminEdit').checked,
-                            blocked: document.getElementById('isBlockedEdit').checked
-                        }
-                    }),
-                    success: function (response, textStatus, xhr) {
-                        showTextToastSuccess("Account details updated successfully.");
-                        // Reload everything.
-                        realoadAccountDetails();
-                        // Refresh the DataTable after attribs change
-                        var table = new DataTable('#accountsTable');
-                        table.ajax.reload();
-
-                    },
-                    error: commonFunctionError
-                });
+                showTextToastSuccess("Account details updated successfully.");
+                realoadAccountDetails();
+                $('#accountsTable').DataTable().ajax.reload(null, false);
             },
             error: commonFunctionError
         });
@@ -181,26 +101,6 @@
         const uuid = currentAccountUUID;
         const selection = accountSelectionVersion;
         const version = ++accountDetailsReadVersion;
-        $.ajax({
-            url: '/api/v1/getAccountFlags',
-            type: 'GET',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                accountUUID: currentAccountUUID
-            }),
-            success: function (response, textStatus, xhr) {
-                if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountDetailsReadVersion) {
-                    return;
-                }
-                const flags = response;
-                document.getElementById('isEnabledEdit').checked = flags.enabled;
-                document.getElementById('isConfirmedEdit').checked = flags.confirmed;
-                document.getElementById('isAdminEdit').checked = flags.admin;
-                document.getElementById('isBlockedEdit').checked = flags.blocked;
-            },
-            error: commonFunctionError
-        });
-
         document.getElementById('detailsTable').innerHTML = '';
         $.ajax({
             url: '/api/v1/getAccountDetailFieldsValues',
@@ -213,8 +113,7 @@
                 if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountDetailsReadVersion) {
                     return;
                 }
-                const table = $('#detailsTable');
-                table.empty(); // Clear any existing rows
+                const groups = portalUI.createAccountFieldGroups(document.getElementById('detailsTable'), response);
 
                 // First loop: create input fields without values
                 response.forEach(function (field) {
@@ -250,12 +149,12 @@
                     }
                     const row = `
                             <tr>
-                                <td align="right"><span id='desc-${encodedFieldName}'></span>: &nbsp;</td>
-                                <td align="left">${inputField}</td>
+                                <td><label for='${encodedFieldName}' id='desc-${encodedFieldName}'></label></td>
+                                <td>${inputField}</td>
                             </tr>
                         `;
 
-                    table.append(row);
+                    $(groups.get(field.groupName || '')).append(row);
                 });
 
                 window.fieldRegexpMap = {};

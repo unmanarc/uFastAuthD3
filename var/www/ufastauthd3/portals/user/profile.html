@@ -31,9 +31,9 @@
         <p class="text-muted mb-0">Make this account yours with a profile photo.</p>
       </div>
     </div>
-    <table width="100%" style="border-spacing: 10px; border-collapse: separate;" id="detailsTable">
+    <div id="detailsTable">
       <!-- Dynamic fields will be inserted here -->
-    </table>
+    </div>
 
     <!-- Editable fields reveal the save and discard actions. -->
     <div class="d-flex justify-content-end gap-2 mt-3">
@@ -143,8 +143,7 @@
       contentType: 'application/json',
       data: JSON.stringify({}),
       success: function (response, textStatus, xhr) {
-        const table = $('#detailsTable');
-        table.empty(); // Clear any existing rows
+        const groups = portalUI.createAccountFieldGroups(document.getElementById('detailsTable'), response);
 
         // First loop: create input fields
         response.forEach(function (field) {
@@ -185,11 +184,11 @@
           }
           const row = `
             <tr>
-              <td align="right"><label for='${encodedFieldName}' id='desc-${encodedFieldName}'></label></td>
-              <td align="left">${inputField}</td>
+              <td><label for='${encodedFieldName}' id='desc-${encodedFieldName}'></label></td>
+              <td>${inputField}</td>
             </tr>
           `;
-          table.append(row);
+          $(groups.get(field.groupName || '')).append(row);
         });
 
         window.fieldRegexpMap = {};

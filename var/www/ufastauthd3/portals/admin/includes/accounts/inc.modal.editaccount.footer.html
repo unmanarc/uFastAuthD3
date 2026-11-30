@@ -29,6 +29,7 @@
                 }
                 $(`#editAccountDisplayName`).text(response.displayName);
                 populateAccountDetails();
+                populateAccountPrivileges();
                 populateAccountApplications();
                 populateAccountCredentials();
             },
@@ -43,6 +44,7 @@
         currentAccountUUID = atob(b64AccountUUID);
         accountSelectionVersion++;
         $('#modifyButtons').hide();
+        $('#modifyPrivilegeButtons').hide();
         portalUI.resetEditorTabs('#modalEditAccount');
 
         ajaxValidateAndPopulateAccount();

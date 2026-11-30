@@ -132,6 +132,8 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 if (UFASTAUTHD3_BUILD_TESTS)
     enable_testing()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME account_field_groups_migration COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_SOURCE_DIR}/tests/account_field_groups_migration.py)
     add_executable(ufastauthd3_template_renderer tests/template_renderer.cpp)
     target_include_directories(ufastauthd3_template_renderer PRIVATE ${Mantids30_Scripting_MantidsLang_INCLUDEDIR})
     target_link_libraries(ufastauthd3_template_renderer ${Mantids30_Scripting_MantidsLang_LDFLAGS}

@@ -1,0 +1,104 @@
+<div class="tab-pane" id="account-privileges" role="tabpanel" aria-labelledby="account-privileges-tab"
+    style="min-height: 500px;">
+    <p id="accountPrivilegeStatus" class="text-muted" role="status"></p>
+    <fieldset id="accountPrivilegeFields" disabled class="border rounded p-3 mb-3">
+        <legend class="float-none w-auto px-2 fs-6 fw-semibold">Account Privileges</legend>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <label class="form-check"><input type="checkbox" class="form-check-input" id="isEnabledEdit" onchange="displayAccountPrivilegeUpdate()"> Account Enabled</label>
+                <label class="form-check"><input type="checkbox" class="form-check-input" id="isConfirmedEdit" onchange="displayAccountPrivilegeUpdate()"> Account Confirmed</label>
+            </div>
+            <div class="col-sm-6">
+                <label class="form-check"><input type="checkbox" class="form-check-input" id="isAdminEdit" onchange="displayAccountPrivilegeUpdate()"> Administrator</label>
+                <label class="form-check"><input type="checkbox" class="form-check-input" id="isBlockedEdit" onchange="displayAccountPrivilegeUpdate()"> Account Blocked</label>
+            </div>
+        </div>
+    </fieldset>
+    <div id="modifyPrivilegeButtons" class="text-end" style="display:none;">
+        <button type="button" class="btn btn-dark" onclick="populateAccountPrivileges()">Discard Changes</button>
+        <button type="button" class="btn btn-primary oldwarn" id="saveAccountPrivileges" onclick="modifyAccountPrivileges()">Update Account Privileges</button>
+    </div>
+</div>
+
+<script>
+    /** @brief Reveal save actions for changes made only in the account privileges tab. */
+    function displayAccountPrivilegeUpdate() {
+        document.getElementById('modifyPrivilegeButtons').style.display = 'block';
+    }
+
+    /** @brief Load flags for the current account without changing unsaved profile fields. */
+    function populateAccountPrivileges() {
+        const uuid = currentAccountUUID;
+        const selection = accountSelectionVersion;
+        const version = ++accountPrivilegesReadVersion;
+        const controls = document.getElementById('accountPrivilegeFields');
+        const status = document.getElementById('accountPrivilegeStatus');
+        controls.disabled = true;
+        document.getElementById('modifyPrivilegeButtons').style.display = 'none';
+        document.getElementById('saveAccountPrivileges').disabled = true;
+        status.textContent = 'Loading account privileges…';
+        $.ajax({
+            url: '/api/v1/getAccountFlags',
+            type: 'GET',
+            contentType: 'application/json',
+            data: JSON.stringify({accountUUID: uuid}),
+            success: function (flags) {
+                if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountPrivilegesReadVersion) {
+                    return;
+                }
+                document.getElementById('isEnabledEdit').checked = flags.enabled;
+                document.getElementById('isConfirmedEdit').checked = flags.confirmed;
+                document.getElementById('isAdminEdit').checked = flags.admin;
+                document.getElementById('isBlockedEdit').checked = flags.blocked;
+                controls.disabled = false;
+                document.getElementById('saveAccountPrivileges').disabled = false;
+                status.textContent = '';
+            },
+            error: function (xhr, statusText, error) {
+                if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountPrivilegesReadVersion) {
+                    return;
+                }
+                status.textContent = 'Unable to load account privileges. Refresh the account to try again.';
+                commonFunctionError(xhr, statusText, error);
+            }
+        });
+    }
+
+    /** @brief Save account privileges independently from the account detail fields. */
+    function modifyAccountPrivileges() {
+        if (document.getElementById('accountPrivilegeFields').disabled) {
+            return;
+        }
+        const uuid = currentAccountUUID;
+        const selection = accountSelectionVersion;
+        document.getElementById('saveAccountPrivileges').disabled = true;
+        $.ajax({
+            url: '/api/v1/changeAccountFlags',
+            type: 'PATCH',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                accountUUID: uuid,
+                flags: {
+                    enabled: document.getElementById('isEnabledEdit').checked,
+                    confirmed: document.getElementById('isConfirmedEdit').checked,
+                    admin: document.getElementById('isAdminEdit').checked,
+                    blocked: document.getElementById('isBlockedEdit').checked
+                }
+            }),
+            success: function () {
+                $('#accountsTable').DataTable().ajax.reload(null, false);
+                if (uuid === currentAccountUUID && selection === accountSelectionVersion) {
+                    showTextToastSuccess('Account privileges updated successfully.');
+                    populateAccountPrivileges();
+                }
+            },
+            error: commonFunctionError,
+            complete: function () {
+                if (uuid === currentAccountUUID && selection === accountSelectionVersion &&
+                    !document.getElementById('accountPrivilegeFields').disabled) {
+                    document.getElementById('saveAccountPrivileges').disabled = false;
+                }
+            }
+        });
+    }
+</script>

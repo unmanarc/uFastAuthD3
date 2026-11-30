@@ -17,6 +17,41 @@
         return field.type === 'checkbox' ? String(field.checked) : $(field).val();
     }
 
+    /** @brief Create accessible group boxes in the configured group order, without rendering empty or hidden groups. */
+    function createAccountFieldGroups(container, fields) {
+        const groups = new Map();
+        container.replaceChildren();
+        const sorted = [...fields].sort(function (a, b) {
+            return Number(!a.groupName) - Number(!b.groupName) ||
+                (a.groupOrderPriority ?? 2147483647) - (b.groupOrderPriority ?? 2147483647) ||
+                (a.groupName || '').localeCompare(b.groupName || '');
+        });
+        sorted.forEach(function (field) {
+            const name = field.groupName || '';
+            if (groups.has(name)) {
+                return;
+            }
+            const box = document.createElement('fieldset');
+            box.className = 'account-field-group border rounded p-3 mb-3 text-start';
+            const legend = document.createElement('legend');
+            legend.className = 'float-none w-auto px-2 fs-6 fw-semibold';
+            legend.textContent = name || 'General';
+            const table = document.createElement('table');
+            table.className = 'account-field-table';
+            // Share the same label/control split across every group, regardless of its contents.
+            const columns = document.createElement('colgroup');
+            const labelColumn = document.createElement('col');
+            labelColumn.className = 'account-field-label-column';
+            columns.append(labelColumn, document.createElement('col'));
+            const body = document.createElement('tbody');
+            table.append(columns, body);
+            box.append(legend, table);
+            container.append(box);
+            groups.set(name, body);
+        });
+        return groups;
+    }
+
     /** @brief Populate the account control safely, including its compact mobile name. */
     function setAccountName(value) {
         const name = typeof value === 'string' && value.trim() ? value.trim() : 'My account';
@@ -100,7 +135,7 @@
         bootstrap.Modal.getOrCreateInstance(parent).hide();
     }
 
-    window.portalUI = Object.freeze({parseBooleanField, readAccountFieldValue, setAccountName,
+    window.portalUI = Object.freeze({parseBooleanField, readAccountFieldValue, createAccountFieldGroups, setAccountName,
         resetEditorTabs, setEditorState, showChildEditor});
 
     /** @brief Configure shared table controls before page-specific initialization. */

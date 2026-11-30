@@ -1,0 +1,25 @@
+<div class="modal fade" id="modalAccountFieldGroups" tabindex="-1" aria-labelledby="modalAccountFieldGroupsLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="modalAccountFieldGroupsLabel">Account field groups</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted">Group related fields, such as Personal Information or Contact Details. Assign a group when creating or editing a field.</p>
+        <form id="createAccountFieldGroupForm" class="mb-4">
+          <label for="newFieldGroupName" class="form-label">New group name</label>
+          <div class="d-flex gap-2">
+            <input id="newFieldGroupName" class="form-control" maxlength="256" placeholder="Personal Information" required>
+            <button type="submit" class="btn btn-primary text-nowrap">Create group</button>
+          </div>
+        </form>
+        <div id="accountFieldGroupsList" aria-live="polite"></div>
+        <p class="text-muted small mb-0">Every field must belong to a group. Move its fields to another group before deleting it.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

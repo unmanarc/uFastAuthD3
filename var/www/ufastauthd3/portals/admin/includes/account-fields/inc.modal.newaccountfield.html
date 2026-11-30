@@ -78,11 +78,13 @@
         }
     }
 
-    function createAccountFieldClearParameters() {
+    /** @brief Reset the field editor with the selected table's group already assigned. */
+    function createAccountFieldClearParameters(groupName) {
         // Reset modal mode to "create"
         accountFieldModalMode = 'create';
         accountFieldIsOptional = true;
         accountFieldAttributes = {};
+        loadAccountFieldGroups(groupName);
         setImagePolicy({});
 
         // Reset text inputs
@@ -151,6 +153,7 @@
                 // Built-in and older fields can omit any optional attribute group.
                 const attributes = response.extendedAttributes ?? {};
                 accountFieldAttributes = attributes;
+                loadAccountFieldGroups(response.groupName || '');
                 setImagePolicy(attributes.image ?? {});
                 const behavior = attributes.behavior ?? {};
                 const visibility = attributes.visibility ?? {};
@@ -225,6 +228,11 @@
 
     function ajaxCreateAccountField(isUpdate = false) {
         const fieldName = $("#fieldName").val();
+        const group = document.getElementById('fieldGroupName');
+        if (group.disabled || !group.value) {
+            showTextToastError('Select a group for this field.');
+            return;
+        }
 
         // Validate field name to ensure it only contains letters, numbers, hyphens, or underscores
         const fieldNameRegex = /^[A-Za-z0-9_-]+$/;
@@ -252,6 +260,7 @@
                 isUnique: $("#isUnique:checked").length > 0,
                 isLoginIdentifier: $("#isLoginIdentifier:checked").length > 0,
                 isOptionalField: accountFieldIsOptional,
+                groupName: $('#fieldGroupName').val() || '',
                 extendedAttributes: {
                     ...accountFieldAttributes,
                     ...($('#fieldType').val() === 'IMAGE' ? {image: readImagePolicy()} : {}),
@@ -277,7 +286,7 @@
             }),
             success: function (response, textStatus, xhr) {
                 // Refresh the fields table right after a successful create/update
-                $('#fieldsTable').DataTable().ajax.reload(null, false);
+                loadAccountFieldDirectory();
 
                 // Show appropriate success message
                 showTextToastSuccess(isUpdate
@@ -300,7 +309,7 @@
         $('.modal-backdrop').removeClass('show').remove();
         accountFieldModalMode = 'create';
         try {
-            $('#fieldsTable').DataTable().ajax.reload(null, false);
+            loadAccountFieldDirectory();
         } catch (e) {
             // Table may not be initialized yet; ignore.
         }
@@ -341,6 +350,13 @@
                         <td align="right">Regular Expression Validator:</td>
                         <td><input type="text" name="fieldRegexpValidator" id="fieldRegexpValidator"
                                 class="form-control" placeholder="Regular Expression Validator (Optional)"></td>
+                    </tr>
+                    <tr>
+                        <td align="right"><label for="fieldGroupName">Group:</label></td>
+                        <td>
+                            <select id="fieldGroupName" class="form-select" required></select>
+                            <small class="text-muted">Create and manage groups from the Account fields page.</small>
+                        </td>
                     </tr>
                     <tr>
                         <td align="right">Field Type:</td>
