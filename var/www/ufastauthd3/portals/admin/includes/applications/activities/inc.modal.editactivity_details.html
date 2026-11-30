@@ -4,7 +4,7 @@
     }
 </script>
 
-<div class="tab-pane show active" id="activityEditDetails" activity="tabpanel" aria-labelledby="activityEditDetails-tab"
+<div class="tab-pane show active" id="activityEditDetails" role="tabpanel" aria-labelledby="activityEditDetails-tab"
     style="min-height: 500px;">
     <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
 
@@ -40,6 +40,7 @@
 </div>
 
 <script>
+    /** @brief Populate the selected activity and exclude it from its possible parents. */
     function populateActivityDetails(details, allActivities) {
         document.getElementById("activityDescription").value = details["description"];
 
@@ -52,8 +53,9 @@
             const option = document.createElement('option');
             option.value = activity.name;
             option.textContent = activity.name;
-            if (activity.name != currentActivity)
+            if (activity.name != currentActivity) {
                 select.appendChild(option);
+            }
         });
 
         document.getElementById('parentActivity').value = details.parentActivity || '';
@@ -64,7 +66,10 @@
         populateActivity();
     }
 
+    /** @brief Save both detail fields against the original activity, even if the selection changes. */
     function modifyActivityDetails() {
+        const application = currentApplication;
+        const activity = currentActivity;
         var description = document.getElementById("activityDescription").value;
         var parentActivity = document.getElementById("parentActivity").value;
 
@@ -74,8 +79,8 @@
             type: 'PATCH',
             contentType: 'application/json',
             data: JSON.stringify({
-                appName: currentApplication,
-                activityName: currentActivity,
+                appName: application,
+                activityName: activity,
                 activityDescription: description
             }),
             success: function (response, textStatus, xhr) {
@@ -85,16 +90,20 @@
                     type: 'PATCH',
                     contentType: 'application/json',
                     data: JSON.stringify({
-                        appName: currentApplication,
-                        activityName: currentActivity,
+                        appName: application,
+                        activityName: activity,
                         parentActivityName: parentActivity
                     }),
                     success: function (response, textStatus, xhr) {
                         showTextToastSuccess("Activity details updated successfully.");
                         // Refresh the activity details.
-                        discardActivityDetails();
+                        if (application === currentApplication && activity === currentActivity) {
+                            discardActivityDetails();
+                        }
                         // Refresh Activities List (in the parent dialog)
-                        refreshActivities();
+                        if (application === currentApplication) {
+                            refreshActivities();
+                        }
                     },
                     error: commonFunctionError
                 });

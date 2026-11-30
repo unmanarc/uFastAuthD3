@@ -6,33 +6,40 @@
 </div>
 
 <script>
-    /** @brief Load the selected activity and authentication schemes. */
+    /** @brief Reload the selected activity, ignoring reads from an earlier selection or refresh. */
     function populateActivity() {
+        const application = currentApplication;
+        const selected = currentActivity;
+        const version = ++activityReadVersion;
+        portalUI.setEditorState('#modalEditActivity', 'loading');
         $.ajax({
             url: '/api/v1/getActivityInfo',
             type: 'GET',
             contentType: 'application/json',
-            data: JSON.stringify(
-                { 
-                    appName: currentApplication,
-                    activityName: currentActivity 
-                }),
+            data: JSON.stringify({appName: application, activityName: selected}),
             success: function (response) {
-                $(`#activityName`).text(currentActivity);
-                populateActivityDetails(response["details"],response["allActivities"]);
-                populateActivitySchemes(response["schemes"],response["leftSchemes"],response["defaultScheme"]);
+                if (application !== currentApplication || selected !== currentActivity || version !== activityReadVersion) {
+                    return;
+                }
+                populateActivityDetails(response.details, response.allActivities);
+                populateActivitySchemes(response.schemes, response.leftSchemes, response.defaultScheme);
+                portalUI.setEditorState('#modalEditActivity', 'ready');
             },
-            error: commonFunctionError
+            error: function () {
+                if (application === currentApplication && selected === currentActivity && version === activityReadVersion) {
+                    portalUI.setEditorState('#modalEditActivity', 'error', populateActivity);
+                }
+            }
         });
     }
 
-    /** @brief Select an activity from the directory and open its editor. */
+    /** @brief Open a clean activity editor with Details selected and no stale dirty state. */
     function editApplicationActivity(internalId) {
         currentActivity = $(`#ulist-activity-name-${internalId}`).text();
-
+        $('#activityName').text(currentActivity);
+        $('#modifyActivityDetailsButtons').hide();
+        portalUI.resetEditorTabs('#modalEditActivity');
         populateActivity();
-
-        $("#modalEditApplication").modal('hide');
-        $('#modalEditActivity').modal('show');
+        portalUI.showChildEditor('#modalEditApplication', '#modalEditActivity');
     }
 </script>
