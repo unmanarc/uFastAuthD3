@@ -21,7 +21,9 @@
 </div>
 
 <script>
+  /** @brief Replace the selected role account list instead of retaining previous rows. */
   function populateRoleAccounts(users) {
+    document.getElementById("roleAccounts").replaceChildren();
     if (users != null) {
       let accountInternalId = 0;
       for (let user of users) {

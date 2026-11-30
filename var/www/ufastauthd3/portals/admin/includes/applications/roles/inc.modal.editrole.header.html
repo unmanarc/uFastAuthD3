@@ -1,11 +1,16 @@
 <script>
     let currentRole = "";
+    let roleReadVersion = 0;
 
+    /** @brief Close the child editor; its hidden event restores the application editor. */
     function closeEditRoleModal() {
         $('#modalEditRole').modal('hide');
-        $("#modalEditApplication").modal('show');
     }
 
+    // Invalidate reads when the user leaves, including Escape-key dismissal.
+    $(document).on('hide.bs.modal', '#modalEditRole', function () {
+        roleReadVersion++;
+    });
 </script>
 
 <div class="modal fade" id="modalEditRole" data-bs-backdrop="static" data-bs-keyboard="true" tabindex="-1"
@@ -20,7 +25,7 @@
                 <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
                     <tr>
                         <td>
-                            <ul class="nav nav-tabs" id="myTab" role="tablist">
+                            <ul class="nav nav-tabs" id="roleTabs" role="tablist">
                                 <li class="nav-item">
                                     <button class="nav-link active" id="roleEditDetails-tab" data-bs-toggle="tab"
                                         data-bs-target="#roleEditDetails" type="button" role="tab" aria-controls="roleEditDetails"
@@ -41,4 +46,4 @@
                     </tr>
                 </table>
 
-                <div class="tab-content" id="myTabContent">
+                <div class="tab-content" id="roleTabContent">

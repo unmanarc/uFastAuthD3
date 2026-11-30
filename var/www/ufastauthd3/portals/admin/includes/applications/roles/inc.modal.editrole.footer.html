@@ -6,37 +6,41 @@
 </div>
 
 <script>
-    /** @brief Load the selected role and populate its editor tabs. */
+    /** @brief Reload the selected role, ignoring reads from an earlier selection or refresh. */
     function populateRole() {
+        const application = currentApplication;
+        const selected = currentRole;
+        const version = ++roleReadVersion;
+        portalUI.setEditorState('#modalEditRole', 'loading');
         $.ajax({
             url: '/api/v1/getRoleInfo',
             type: 'GET',
             contentType: 'application/json',
-            data: JSON.stringify(
-                { 
-                    appName: currentApplication,
-                    roleName: currentRole 
-                }),
+            data: JSON.stringify({appName: application, roleName: selected}),
             success: function (response) {
-
-                $(`#roleName`).text(currentRole);
-
-                populateRoleDetails(response["details"]);
-                populateRoleScopes(response["scopes"]);
-                populateRoleAccounts(response["accounts"]);
+                if (application !== currentApplication || selected !== currentRole || version !== roleReadVersion) {
+                    return;
+                }
+                populateRoleDetails(response.details);
+                populateRoleScopes(response.scopes);
+                populateRoleAccounts(response.accounts);
+                portalUI.setEditorState('#modalEditRole', 'ready');
             },
-            error: commonFunctionError
+            error: function () {
+                if (application === currentApplication && selected === currentRole && version === roleReadVersion) {
+                    portalUI.setEditorState('#modalEditRole', 'error', populateRole);
+                }
+            }
         });
     }
 
-
-    /** @brief Select a role from its encoded ID and open the editor. */
+    /** @brief Open a clean role editor with Details selected and no stale dirty state. */
     function loadAndEditRole(b64RoleName) {
-        // Decode Base64 to plain text
         currentRole = atob(b64RoleName);
+        $('#roleName').text(currentRole);
+        $('#modifyRoleDetailsButtons').hide();
+        portalUI.resetEditorTabs('#modalEditRole');
         populateRole();
-
-        $("#modalEditApplication").modal('hide');
-        $('#modalEditRole').modal('show');
+        portalUI.showChildEditor('#modalEditApplication', '#modalEditRole');
     }
 </script>
