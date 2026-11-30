@@ -177,6 +177,10 @@
     }
 
     function populateAccountDetails() {
+        // Capture both the selection and read generation, including A-to-B-to-A navigation.
+        const uuid = currentAccountUUID;
+        const selection = accountSelectionVersion;
+        const version = ++accountDetailsReadVersion;
         $.ajax({
             url: '/api/v1/getAccountFlags',
             type: 'GET',
@@ -185,6 +189,9 @@
                 accountUUID: currentAccountUUID
             }),
             success: function (response, textStatus, xhr) {
+                if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountDetailsReadVersion) {
+                    return;
+                }
                 const flags = response;
                 document.getElementById('isEnabledEdit').checked = flags.enabled;
                 document.getElementById('isConfirmedEdit').checked = flags.confirmed;
@@ -203,6 +210,9 @@
                 accountUUID: currentAccountUUID
             }),
             success: function (response, textStatus, xhr) {
+                if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountDetailsReadVersion) {
+                    return;
+                }
                 const table = $('#detailsTable');
                 table.empty(); // Clear any existing rows
 

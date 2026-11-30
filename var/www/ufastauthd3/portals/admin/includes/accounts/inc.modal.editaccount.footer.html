@@ -14,12 +14,19 @@
 
     /** @brief Load the account name and refresh its editor tabs. */
     function ajaxValidateAndPopulateAccount() {
+        // Capture both the selection and read generation, including A-to-B-to-A navigation.
+        const uuid = currentAccountUUID;
+        const selection = accountSelectionVersion;
+        const version = ++accountNameReadVersion;
         $.ajax({
             url: '/api/v1/getAccountDisplayName',
             type: 'GET',
             contentType: 'application/json',
             data: JSON.stringify({ accountUUID: currentAccountUUID }),
             success: function (response) {
+                if (uuid !== currentAccountUUID || selection !== accountSelectionVersion || version !== accountNameReadVersion) {
+                    return;
+                }
                 $(`#editAccountDisplayName`).text(response.displayName);
                 populateAccountDetails();
                 populateAccountApplications();
@@ -34,6 +41,9 @@
     function loadAndEditAccount(b64AccountUUID) {
         // Decode Base64 to plain text
         currentAccountUUID = atob(b64AccountUUID);
+        accountSelectionVersion++;
+        $('#modifyButtons').hide();
+        portalUI.resetEditorTabs('#modalEditAccount');
 
         ajaxValidateAndPopulateAccount();
 
