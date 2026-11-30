@@ -1,6 +1,10 @@
 #include "IdentityManager/identitymanager_db.h"
 #include "IdentityManager/accountimage.h"
 #include "Web/LoginPortal/loginportal_endpoints.h"
+#include "Web/LoginPortal/registrationpolicy.h"
+#include <Mantids30/Core/Helpers/totp.h>
+#include <thread>
+#include <chrono>
 #include "Web/SessionAuthHandler/websessionauthhandler_endpoints.h"
 #include "Web/UserPortal/userportal_endpoints.h"
 #include "Web/AppSync/appsync_endpoints.h"
@@ -100,9 +104,13 @@ struct Fixture
     }
 
     /** @brief Invoke a registered public endpoint with explicit JSON arguments. */
-    APIReturn call(Method method, const std::string &name, boost::json::value input, const std::string &bearer = "")
+    APIReturn call(Method method, const std::string &name, boost::json::value input, const std::string &bearer = "", const std::string &ip = "")
     {
         HTTPv1_Base::Request http;
+        if (!ip.empty())
+        {
+            http.networkClientInfo.setClientInformation(ip, true, "");
+        }
         http.requestLine.setHTTPMethod(MethodToString(method));
         if (!bearer.empty())
         {
@@ -650,6 +658,11 @@ static void testDefaultIAMIcons(Fixture &f)
         bool existed = true;
         require(f.identity->initializeApplicationWithScheme(name, "IAM portal", "https://portal.test", 1, &existed) &&
                     existed == previouslyExisted, "Initialize built-in portal with default icon");
+        if (!previouslyExisted)
+        {
+            require(f.identity->applications->getApplicationAttributes(name)->enrollOnRegistration == (name == IAM_USRPORTAL_APPNAME),
+                "Built-in portal registration enrollment has the wrong default");
+        }
         const auto expected = ApplicationBranding::defaultIcon(name);
         require(expected.has_value(), "Built-in portal has no default icon");
         auto branding = f.identity->applications->getApplicationBranding(name);
@@ -1686,6 +1699,237 @@ static void testGlobalSettings(Fixture &f)
     Globals::pConfig = original;
 }
 
+/** @brief Check that direct API callers cannot bypass configured password strength rules. */
+static void testRegistrationPasswordPolicy()
+{
+    boost::json::value rules = boost::json::object{
+        {"enabled", true}, {"minLength", 10}, {"maxLength", 40}, {"requireUppercase", true}, {"minUppercase", 1},
+        {"requireLowercase", true}, {"minLowercase", 1}, {"requireDigits", true}, {"minDigits", 1},
+        {"requireSpecial", true}, {"minSpecial", 1}, {"specialCharacters", "!?"}, {"minUniqueChars", 6},
+        {"maxConsecutiveChars", 2}, {"maxSameCharPercentage", 40}, {"disallowUsername", true},
+        {"disallowCommonPasswords", true}, {"disallowSequential", true}, {"maxSequentialCount", 3}};
+    require(RegistrationPolicy::validPassword("Unique!9Secret", rules, {"alice"}), "Valid registration password rejected");
+    for (const std::string password : {"short", "onlylowercase!9", "ONLYUPPERCASE!9", "MissingDigits!", "MissingSpecial9",
+                                     "Unique!9Secretabc", "Alice!9Secret", "ToooolongRepeated!9"})
+    {
+        require(!RegistrationPolicy::validPassword(password, rules, {"alice"}), "Weak registration password accepted: " + password);
+    }
+    require(!RegistrationPolicy::validPassword("password", boost::json::object{{"enabled", true}, {"disallowCommonPasswords", true}}, {}),
+        "Common password accepted by the server");
+    require(RegistrationPolicy::validPassword("Unicode☃!9Safe", rules, {"alice"}), "Unicode password rejected");
+}
+
+/** @brief Exercise public registration gates, persistence, duplicate handling and admin confirmation. */
+static void testRegistration(Fixture &f)
+{
+    const auto original = Globals::pConfig;
+    Globals::pConfig.put("LoginPortal.Registration.AllowSelfRegistration", false);
+    require(f.call(Method::POST, "getRegistrationChallenge", {}).getHTTPResponseCode() == Status::Code::S_403_FORBIDDEN,
+        "Disabled registration issued a challenge");
+    require(f.call(Method::POST, "registerAccount", {}).hasError(), "Disabled registration created an account");
+    Globals::pConfig.put("LoginPortal.Registration.AllowSelfRegistration", true);
+    Globals::pConfig.put("LoginPortal.Registration.AttemptDelaySeconds", 1);
+    Globals::pConfig.put("LoginPortal.Registration.AutoConfirm", false);
+    f.exec("UPDATE iam.accountDetailFields SET isOptionalField=0,isUnique=1 WHERE fieldName='USERNAME'");
+    f.exec("INSERT INTO iam.accountDetailFields(fieldName,fieldDescription,isUnique,isOptionalField,fieldType,orderPriority,f_groupName) "
+           "VALUES('EMAIL','Email',1,0,'EMAIL',1,'Test fields')");
+    f.exec("INSERT INTO iam.accountDetailValues(f_accountUUID,f_fieldName,value) VALUES('user-uuid','EMAIL','taken@example.test')");
+    f.exec("INSERT INTO iam.applications(appName,f_appCreatorAccountUUID,appDescription,apiKey) VALUES('IAM_USRPORTAL','user-uuid','User portal','user')");
+    require(f.identity->applications->getApplicationAttributes(IAM_USRPORTAL_APPNAME)->enrollOnRegistration,
+        "Legacy User Portal did not inherit automatic registration enrollment");
+    f.exec("INSERT INTO iam.applicationRoles(f_appName,roleName) VALUES('IAM_USRPORTAL','GENERIC_USER'),('A','MEMBER')");
+    f.exec("INSERT INTO iam.authenticationSchemes(schemeId,description) VALUES(2,'Required registration factors')");
+    f.exec("UPDATE iam.authenticationSlots SET function=4,strengthJSONValidator='{\"enabled\":true,\"minLength\":8}' WHERE slotId=2");
+    f.exec("INSERT INTO iam.authenticationSlots(slotId,description,function,strengthJSONValidator) VALUES(7,'Authenticator',5,'{}')");
+    f.exec("INSERT INTO iam.authenticationSchemeUsedSlots(f_schemeId,f_slotId,orderPriority,optional) VALUES(2,2,0,0),(2,7,1,0)");
+    f.exec("INSERT INTO iam.applicationActivities(f_appName,activityName,description,defaultSchemeId) VALUES('A','LOGIN','Login',2)");
+    auto attributes = *f.identity->applications->getApplicationAttributes("A");
+    attributes.enrollOnRegistration = true;
+    attributes.defaultRegistrationRole = "MEMBER";
+    require(f.identity->applications->updateApplicationAttributes(f.client, "user-uuid", "A", attributes), "Save registration application defaults");
+    require(f.identity->applications->getApplicationAttributes("A")->defaultRegistrationRole == "MEMBER", "Registration defaults did not persist");
+    attributes.defaultRegistrationRole = "missing";
+    require(!f.identity->applications->updateApplicationAttributes(f.client, "user-uuid", "A", attributes), "Nonexistent registration role accepted");
+
+    require(f.call(Method::GET, "getRegistrationData", {}).hasError(), "Registration schema leaked before verification");
+    require(f.call(Method::POST, "registerAccount", {}).hasError(), "Registration accepted no JWT");
+    auto challenge = f.call(Method::POST, "getRegistrationChallenge", {});
+    const std::string challengeId(DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "challengeId", ""));
+    const std::string nonce(DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "nonce", ""));
+    require(!challengeId.empty(), "Registration challenge not issued");
+    require(f.call(Method::POST, "solveRegistrationChallenge", boost::json::object{{"challengeId", challengeId}, {"solution", "invalid"}}).hasError(),
+        "Invalid proof of work accepted");
+    const unsigned difficulty = DataFormat::JSON::ASUINT(*challenge.responseJSON(), "difficulty", 0);
+    std::string solution;
+    for (uint64_t candidate = 0; ; ++candidate)
+    {
+        solution = std::to_string(candidate);
+        if (Core::Helpers::Crypto::calcSHA256(nonce + ":" + solution).compare(0, difficulty, std::string(difficulty, '0')) == 0)
+        {
+            break;
+        }
+    }
+    const boost::json::object proof{{"challengeId", challengeId}, {"solution", solution}};
+    require(f.call(Method::POST, "solveRegistrationChallenge", proof, "", "203.0.113.20").hasError(), "Challenge was not bound to its client address");
+    auto solved = f.call(Method::POST, "solveRegistrationChallenge", proof);
+    const std::string token(DataFormat::JSON::ASSTRING(*solved.responseJSON(), "registrationToken", ""));
+    require(!token.empty() && f.call(Method::POST, "solveRegistrationChallenge", proof).hasError(), "Challenge was not consumed exactly once");
+    JWT::Token grant;
+    require(f.jwt->verify(token, &grant) && grant.getAudience() == "IAM_REGISTRATION" && grant.getSubject().empty() && !grant.isAdmin(),
+        "Registration JWT is not restricted to registration");
+    require(f.call(Method::GET, "getRegistrationData", {}, token, "203.0.113.20").hasError(), "Registration JWT was not bound to its client address");
+    auto schema = f.call(Method::GET, "getRegistrationData", {}, token);
+    require(!schema.hasError() && schema.responseJSON()->at("slots").as_array().size() == 3, "Required factors were not combined across default applications");
+    auto wrongPurpose = grant;
+    wrongPurpose.setAudience("IAM_LOGINPORTAL");
+    require(f.call(Method::GET, "getRegistrationData", {}, f.jwt->signFromToken(wrongPurpose, false)).hasError(), "Wrong JWT purpose accepted");
+    auto expired = grant;
+    expired.setExpirationTime(time(nullptr) - 1);
+    const std::string expiredToken = f.jwt->signFromToken(expired, false);
+    for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{{Method::GET, "getRegistrationData"}, {Method::POST, "registerAccount"}})
+    {
+        auto expiredResponse = f.call(method, endpoint, {}, expiredToken);
+        require(expiredResponse.hasError() && DataFormat::JSON::ASSTRING(*expiredResponse.responseJSON(), "error", "") == "registration_token_expired" &&
+            DataFormat::JSON::ASSTRING(*expiredResponse.responseJSON(), "message", "").find("Registration token expired") != std::string::npos,
+            "Expired registration JWT did not return an explicit expiration message");
+    }
+    require(f.change(1, token).hasError(), "Registration JWT changed an existing credential");
+
+    const std::string otpSecret = "JBSWY3DPEHPK3PXP";
+    boost::json::value payload = boost::json::object{
+        {"fieldValues", boost::json::object{{"USERNAME", "alice"}, {"EMAIL", "new@example.test"}}},
+        {"credentials", boost::json::object{
+            {"1", boost::json::object{{"password", "Registration!9"}}},
+            {"2", boost::json::object{{"password", "AnotherSecret!9"}}},
+            {"7", boost::json::object{{"secret", otpSecret}, {"code", Core::Helpers::OTP::TOTP::generateTOTP(otpSecret)}}}}},
+        {"flags", boost::json::object{{"admin", true}, {"confirmed", true}}},
+        {"applications", boost::json::array{boost::json::object{{"name", "B"}, {"isAppAdmin", true}}}}};
+    // A complete attempt always waits; polling cannot reveal availability early.
+    auto response = f.call(Method::POST, "registerAccount", payload, token);
+    require(DataFormat::JSON::ASBOOL(*response.responseJSON(), "pending", false), "Registration skipped the attempt delay");
+    require(DataFormat::JSON::ASBOOL(*f.call(Method::POST, "registerAccount", payload, token).responseJSON(), "pending", false), "Early poll bypassed the delay");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+    response = f.call(Method::POST, "registerAccount", payload, token);
+    require(response.getHTTPResponseCode() == Status::Code::S_409_CONFLICT && response.responseJSON()->at("suggestions").as_object().at("USERNAME").is_string(),
+        "Duplicate login did not return an alternative");
+    const std::string suggested(response.responseJSON()->at("suggestions").at("USERNAME").as_string());
+    require(!f.identity->accounts->getAccountUUIDByAccountName(suggested), "Suggested username is already taken");
+    payload.as_object().at("fieldValues").as_object()["USERNAME"] = suggested;
+    payload.as_object().at("fieldValues").as_object()["EMAIL"] = "taken@example.test";
+    const auto delayedAttempt = [&f, &payload, &token]() {
+        auto pending = f.call(Method::POST, "registerAccount", payload, token);
+        require(DataFormat::JSON::ASBOOL(*pending.responseJSON(), "pending", false), "Retry skipped its delay");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+        return f.call(Method::POST, "registerAccount", payload, token);
+    };
+    response = delayedAttempt();
+    require(response.getHTTPResponseCode() == Status::Code::S_409_CONFLICT && response.responseJSON()->at("suggestions").as_object().count("EMAIL"),
+        "Unique non-login field conflict was not reported");
+    payload.as_object().at("fieldValues").as_object()["EMAIL"] = "new@example.test";
+    payload.as_object().at("credentials").as_object().at("2").as_object()["password"] = "short";
+    response = delayedAttempt();
+    require(DataFormat::JSON::ASSTRING(*response.responseJSON(), "error", "") == "weak_password", "Server ignored the password policy");
+    payload.as_object().at("credentials").as_object().at("2").as_object()["password"] = "AnotherSecret!9";
+    payload.as_object().at("fieldValues").as_object()["INTERNAL"] = "injected";
+    require(delayedAttempt().hasError(), "Unknown profile field accepted");
+    payload.as_object().at("fieldValues").as_object().erase("INTERNAL");
+    response = delayedAttempt();
+    require(!response.hasError() && DataFormat::JSON::ASBOOL(*response.responseJSON(), "created", false), "Registration failed: " + boost::json::serialize(*response.responseJSON()));
+    const auto account = f.identity->accounts->getAccountUUIDByAccountName(suggested);
+    require(account.has_value(), "New account has no login identifier");
+    const auto flags = f.identity->accounts->getAccountFlags(*account);
+    require(flags.enabled && !flags.confirmed && !flags.admin && !flags.blocked, "Client overrode registration flags");
+    require(f.identity->applications->listAccountApplications(*account) == std::set<std::string>{"A", IAM_LOGINPORTAL_APPNAME, IAM_USRPORTAL_APPNAME},
+        "Client overrode default application enrollment");
+    const auto roles = f.identity->accounts->getAccountApplicationRoles("A", *account);
+    require(roles.size() == 1 && roles.begin()->id == "MEMBER" && !f.identity->applications->isApplicationAdmin("A", *account), "Registration assigned incorrect privileges");
+    require(f.identity->authController->listUsedAuthenticationSlotsOnAccount(*account) == std::set<uint32_t>{1, 2, 7}, "Registration lost required credentials");
+    require(f.call(Method::POST, "registerAccount", payload, token).hasError(), "Registration token was reused after success");
+    auto pendingAccounts = f.identity->accounts->searchAccounts(boost::json::object{{"unconfirmedOnly", true}, {"length", 25}});
+    require(pendingAccounts.at("data").as_array().size() == 1 && std::string(pendingAccounts.at("data").as_array().front().at("accountUUID").as_string()) == *account,
+        "Unconfirmed queue included confirmed accounts");
+
+    f.exec("UPDATE iam.accounts SET isEnabled=0,isBlocked=1 WHERE accountUUID='" + *account + "'");
+    auto adminEndpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(adminEndpoints);
+    HTTPv1_Base::Request http;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    boost::json::value confirmation = boost::json::object{{"accountUUID", *account}};
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    request.explicitInputJSON = &confirmation;
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    require(adminEndpoints->handleEndpoint(Method::POST, "confirmAccount", request, {"ACCOUNT_MODIFY"}, false, {}, &response) == Endpoints::HandleResult::AUTHENTICATION_REQUIRED,
+        "Anonymous confirmation accepted");
+    require(adminEndpoints->handleEndpoint(Method::POST, "confirmAccount", request, {"ACCOUNT_READ"}, false, authenticated, &response) == Endpoints::HandleResult::INVALID_SCOPE,
+        "Read-only account scope confirmed an account");
+    require(adminEndpoints->handleEndpoint(Method::POST, "confirmAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) == Endpoints::HandleResult::SUCCESS && !response.hasError(),
+        "Administrator could not confirm the registered account");
+    const auto approvedFlags = f.identity->accounts->getAccountFlags(*account);
+    require(approvedFlags.confirmed && !approvedFlags.enabled && approvedFlags.blocked && !approvedFlags.admin,
+        "Confirmation changed unrelated flags or was not saved");
+    require(f.identity->accounts->searchAccounts(boost::json::object{{"unconfirmedOnly", true}, {"length", 25}}).at("data").as_array().empty(), "Confirmed account remained in pending queue");
+
+    challenge = f.call(Method::POST, "getRegistrationChallenge", {});
+    const std::string secondNonce(DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "nonce", ""));
+    for (uint64_t candidate = 0; ; ++candidate)
+    {
+        solution = std::to_string(candidate);
+        if (Core::Helpers::Crypto::calcSHA256(secondNonce + ":" + solution).compare(0, difficulty, std::string(difficulty, '0')) == 0)
+        {
+            break;
+        }
+    }
+    solved = f.call(Method::POST, "solveRegistrationChallenge", boost::json::object{
+        {"challengeId", DataFormat::JSON::MEMBER_OR_NULL(*challenge.responseJSON(), "challengeId")}, {"solution", solution}});
+    const std::string secondToken(DataFormat::JSON::ASSTRING(*solved.responseJSON(), "registrationToken", ""));
+    require(!secondToken.empty(), "Second registration grant missing");
+    Globals::pConfig.put("LoginPortal.Registration.AutoConfirm", true);
+    payload.as_object().at("fieldValues").as_object()["USERNAME"] = "automatic-confirmation";
+    payload.as_object().at("fieldValues").as_object()["EMAIL"] = "automatic@example.test";
+    payload.as_object().at("credentials").as_object().at("7").as_object()["code"] = Core::Helpers::OTP::TOTP::generateTOTP(otpSecret);
+    Globals::pConfig.put("LoginPortal.Registration.AttemptDelaySeconds", 10);
+    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    require(DataFormat::JSON::ASUINT(*response.responseJSON(), "retryAfterSeconds", 0) == 10, "Configured 10-second delay ignored");
+    Globals::pConfig.put("LoginPortal.Registration.AttemptDelaySeconds", 1);
+    payload.as_object().at("fieldValues").as_object().erase("EMAIL");
+    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    require(DataFormat::JSON::ASBOOL(*response.responseJSON(), "pending", false), "Changing fields bypassed the delay");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    require(DataFormat::JSON::ASSTRING(*response.responseJSON(), "error", "") == "required_field", "Missing required field accepted");
+    payload.as_object().at("fieldValues").as_object()["EMAIL"] = "automatic@example.test";
+    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    require(DataFormat::JSON::ASBOOL(*response.responseJSON(), "pending", false), "Automatic confirmation skipped attempt delay");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    const auto automatic = f.identity->accounts->getAccountUUIDByAccountName("automatic-confirmation");
+    require(!response.hasError() && automatic && f.identity->accounts->getAccountFlags(*automatic).confirmed, "Automatic confirmation ignored");
+    for (const auto &[slot, password] : std::map<uint32_t, std::string>{{1, "Registration!9"}, {2, "AnotherSecret!9"}})
+    {
+        require(f.identity->authController->authenticateCredential(f.client, *automatic, password, slot) == AuthenticationResult::AUTHENTICATED,
+            "Initial registration password does not authenticate");
+    }
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        require(!f.call(Method::POST, "getRegistrationChallenge", {}).hasError(), "Challenge quota rejected an allowed request");
+    }
+    require(f.call(Method::POST, "getRegistrationChallenge", {}).getHTTPResponseCode() == Status::Code::S_429_TOO_MANY_REQUESTS,
+        "Challenge quota could be bypassed by completing registrations");
+
+    // A failed credential insert must roll back the whole new account, including unique identifiers.
+    auto credential = f.identity->authController->createNewCredential(1, "RollbackSecret!9", false);
+    const auto count = f.identity->accounts->listAccounts().size();
+    const auto failed = f.identity->accounts->createAccount(0, AccountFlags(true, true, false, false), f.client, "", {},
+        {{"USERNAME", "rollback-registration"}}, {{1, credential}, {9999, credential}});
+    require(!failed.success && f.identity->accounts->listAccounts().size() == count && !f.identity->accounts->getAccountUUIDByAccountName("rollback-registration"),
+        "Failed registration left a partial account");
+    Globals::pConfig = original;
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -1711,6 +1955,9 @@ int main()
         testAccountDeletion(*fixture);
         testApplicationURLVariables(*fixture);
         testGlobalSettings(*fixture);
+        testRegistrationPasswordPolicy();
+        auto *registrationFixture = new Fixture();
+        testRegistration(*registrationFixture);
         // Keep this independent legacy fixture alive for its background collectors as well.
         auto *legacyFixture = new Fixture(true);
         require(legacyFixture->identity->accounts->doesAccountExist("legacy-uuid") &&

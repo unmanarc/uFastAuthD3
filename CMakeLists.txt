@@ -157,6 +157,6 @@ if (UFASTAUTHD3_BUILD_TESTS)
     target_include_directories(ufastauthd3_security_tests PRIVATE ${APP_INCLUDE_DIRECTORIES})
     target_link_libraries(ufastauthd3_security_tests ${APP_LINK_LIBRARIES})
     add_test(NAME security_regressions COMMAND ufastauthd3_security_tests)
-    set_tests_properties(security_regressions PROPERTIES TIMEOUT 30
+    set_tests_properties(security_regressions PROPERTIES TIMEOUT 60
         ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_INSTALL_PREFIX}/lib:${CMAKE_INSTALL_PREFIX}/lib64:$ENV{LD_LIBRARY_PATH}")
 endif()
