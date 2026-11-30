@@ -80,8 +80,8 @@ The main configuration file (`ufastauthd3.conf`) defines global settings and inc
 Open **Settings → Global settings** (`/global-settings`) to manage registration
 policies, `UserInfo.DisplayFormat`, resource monitoring and the login
 authentication timeout. Reading requires `CONFIG_READ`; saving and restarting
-require `CONFIG_WRITE`. Public self-registration is not implemented yet; its
-policy switches do not activate a registration endpoint.
+require `CONFIG_WRITE`. Enable self-registration to expose the registration link
+on the login page and the challenge-gated public registration endpoints.
 
 At first startup the daemon creates `global-settings.generated.conf` beside
 `ufastauthd3.conf` and appends an absolute `#include` to the main configuration.
@@ -549,17 +549,57 @@ IAMTokenTimeout 2592000
 
 #### Registration Settings
 
-```ini
-Registration {
-    AllowSelfRegistration false
-    AutoConfirm false
-}
-```
+Manage all four registration settings in **Settings → Global settings →
+Registration**. The daemon stores them under
+`GlobalSettings.LoginPortal.Registration` in `global-settings.generated.conf`.
+Do not duplicate this block in `web_portal_login.conf`. On first startup, missing
+settings receive the defaults below; existing managed values are preserved.
 
 | Parameter | Description | Default | Values |
 |-----------|-------------|---------|--------|
 | `AllowSelfRegistration` | Allow users to create their own accounts | `false` | `true`, `false` |
 | `AutoConfirm` | Auto-confirm newly registered accounts | `false` | `true`, `false` |
+| `AttemptDelaySeconds` | Minimum wait for each submitted registration attempt, including availability checks | `10` | `1`–`60` |
+| `SessionTimeoutSeconds` | Lifetime of a verified registration session | `300` | `120`–`900` |
+
+When enabled, `/register.html` first asks the browser to solve a SHA-256 proof of
+work in a worker. This is a computational anti-abuse challenge, not a human CAPTCHA.
+Challenges expire after two minutes. A correct solution issues an address-bound,
+registration-only JWT; it cannot authenticate an existing account. A session permits
+at most ten attempts and is consumed on successful creation. The form displays
+the remaining session time and automatically returns to sign-in with a
+"Registration token expired" notice at expiration. The API also returns
+`registration_token_expired` when a signed registration token has expired. Starting challenges is
+limited to six per address per minute, with bounded process-local state. Restarting
+the daemon invalidates outstanding challenges and sessions.
+
+The form collects required account fields, optional user-editable fields, login
+identifiers, and all mandatory credential slots in the default `LOGIN` schemes of
+the automatically enrolled applications. Password strength is checked by the
+server; required TOTP slots use authenticator enrollment and code verification.
+At least one login identifier and a portal login scheme with required credentials
+must be configured. Account details, credentials, memberships and roles are saved
+in one transaction. The server starts the configured wait when it receives a new
+attempt; polling early cannot disclose whether a unique value is taken. Changing
+submitted data restarts the wait. Conflicts return field-specific suggestions when
+an available alternative satisfies the field validator.
+
+Application details include **Enroll new registered accounts automatically**
+(`enrollOnRegistration`) and **Default role for new registered accounts**
+(`defaultRegistrationRole`). These attributes are stored in `appAttributesJSON`;
+applications default to no automatic enrollment and no additional role, except
+`IAM_USRPORTAL`, which enables automatic enrollment by default. Older User Portal
+definitions without this attribute inherit the enabled default.
+Choose the role after creating the application and its roles. Every new account
+also receives Login Portal membership and User Portal membership with
+`GENERIC_USER`. Registration never accepts client-provided account or application
+administrator flags, memberships, roles, or scopes.
+
+With automatic confirmation disabled, accounts remain unable to sign in until
+approved in **Administration → Unconfirmed accounts** (`/unconfirmed-accounts`).
+The page supports individual and page-selection approval. Reads require
+`ACCOUNT_READ`; confirmation requires an authenticated administrator-portal session
+with `ACCOUNT_MODIFY` and records a security audit event.
 
 ---
 
