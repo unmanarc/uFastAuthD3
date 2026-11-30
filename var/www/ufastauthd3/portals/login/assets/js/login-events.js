@@ -2,6 +2,37 @@
 // Login Events - Event handlers and page initialization
 // ============================================================
 
+/** @brief Present application branding with safe text and the product logo as a fallback. */
+function renderLoginBranding(app) {
+    // Internal application IDs are used for authentication only, never as display labels.
+    const displayName = app.description || 'Application';
+    const branding = app.branding || {};
+    const logo = document.getElementById('applicationLoginLogo');
+    const mark = document.getElementById('loginBrandMark');
+    mark.hidden = false;
+    logo.alt = displayName + ' logo';
+    logo.addEventListener('load', function () {
+        mark.hidden = logo.naturalWidth > 0;
+    });
+    logo.addEventListener('error', function () {
+        mark.hidden = false;
+    });
+    applicationBrandingUI.setLogo(logo, branding.logo);
+
+    const icon = document.getElementById('applicationLoginIcon');
+    icon.hidden = !applicationBrandingUI.isImageURL(branding.icon);
+    icon.replaceChildren(applicationBrandingUI.createIcon(branding.icon));
+    document.getElementById('appDescription').textContent = displayName;
+    document.title = displayName + ' · Sign in';
+
+    if (applicationBrandingUI.isImageURL(branding.icon)) {
+        const favicon = document.createElement('link');
+        favicon.rel = 'icon';
+        favicon.href = branding.icon;
+        document.head.append(favicon);
+    }
+}
+
 /** @brief Load public application settings before enabling authentication forms. */
 $(document).ready(async function () {
     let loginSettings;
@@ -32,7 +63,7 @@ $(document).ready(async function () {
     // Focus on username input when the page loads
     $("#username").focus();
 
-    updateTextMessage('Please enter your username');
+    setFieldPrompt('username', 'Please enter your username');
 
     const loggedInGETParam = urlParams.get('loggedIn');
 
@@ -50,23 +81,13 @@ $(document).ready(async function () {
         return;
     }
     appName = loginSettings.app.name;
-    const branding = loginSettings.app.branding || {};
-    applicationBrandingUI.setLogo(document.getElementById('applicationLoginLogo'), branding.logo);
-    if (applicationBrandingUI.isImageURL(branding.icon)) {
-        const favicon = document.createElement('link');
-        favicon.rel = 'icon';
-        favicon.href = branding.icon;
-        document.head.append(favicon);
-    }
+    renderLoginBranding(loginSettings.app);
 
     // Set default "Keep me signed in" state based on session cookie configuration
     // If session cookies are used by default, user stays logged in automatically, so unchecked
     // If session cookies are NOT used by default, check it so user can choose to stay signed in
     const useSessionCookiesByDefault = loginSettings.app.session.useSessionCookiesByDefault;
     $("#keepAuthenticated").prop("checked", !useSessionCookiesByDefault);
-
-    $("#appDescription").text(loginSettings.app.description).css("font-weight", "bold");
-    document.title = loginSettings.app.description + " Login";
 
     // Validate if 'redirectURI' exists and is a valid base64 string
     if (!encodedRedirectURI) {

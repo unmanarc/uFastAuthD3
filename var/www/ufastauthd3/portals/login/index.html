@@ -47,37 +47,22 @@
 
 <body class="login-page">
     <main class="login-layout">
-        <aside class="login-introduction" aria-label="About uFastAuthD3">
-            <a class="login-wordmark" href="https://github.com/unmanarc/uFastAuthD3" aria-label="uFastAuthD3 project on GitHub">
-                <img src="local/images/logo-transparent.png" alt="uFastAuthD3">
-            </a>
-            <div class="login-introduction-content">
-                <span class="login-security-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
-                <p class="login-eyebrow">Identity &amp; access management</p>
-                <h2>One identity.<br>A secure connection.</h2>
-                <p>Access your applications and manage your account with uFastAuthD3.</p>
-                <div class="login-feature"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i><span>Authentication built around you</span></div>
-                <div class="login-feature"><i class="fa-solid fa-key" aria-hidden="true"></i><span>Your applications, in one place</span></div>
-            </div>
-            <p class="login-introduction-footer">uFastAuthD3 Authentication Server</p>
-        </aside>
         <div class="login-form-panel">
             <div class="login-form-container">
                 <div class="login-card-wrapper">
                     <div class="card login-card">
                         <div class="card-body">
                             <div class="brand-wrapper">
-                                <div class="login-mobile-brand">
-                                    <img src="local/images/logo-white-blue.png" alt="uFastAuthD3" class="logo">
-                                </div>
-                                <p class="login-eyebrow">Welcome to uFastAuthD3</p>
-                                <h1>Sign in to your account</h1>
-                                <div class="d-flex justify-content-center mb-2">
+                                <div class="login-logo-slot">
                                     <img id="applicationLoginLogo" class="application-logo" alt="Application logo" hidden>
+                                    <img id="loginBrandMark" class="login-brand-mark"
+                                        src="local/images/logo-white-blue.png" alt="uFastAuthD3">
                                 </div>
-                                <div class="d-flex justify-content-center">
+                                <div class="login-application-identity">
+                                    <span id="applicationLoginIcon" hidden></span>
                                     <p id="appDescription" class="login-application-name"></p>
                                 </div>
+                                <h1>Sign in to your account</h1>
                                 <div class="d-flex justify-content-center">
                                     <p id="schemeDescription" class="login-scheme-name"></p>
                                 </div>
@@ -90,10 +75,10 @@
                                     onclick="window.location.reload()">Try again</button>
                                 <!-- Screen 1: Username Input -->
                                 <form id="usernameForm">
-                                    <div class="mb-2">
+                                    <div class="mb-2 login-field">
                                         <label for="username" class="form-label">Username</label>
                                         <input type="text" class="form-control" id="username"
-                                            name="username" aria-describedby="message" placeholder="Enter your username" autocomplete="username"
+                                            name="username" aria-describedby="message" placeholder="Please enter your username" autocomplete="username"
                                             autocapitalize="none" spellcheck="false" required disabled>
                                     </div>
 
@@ -115,7 +100,7 @@
 
                                 <!-- Screen 2: Generic Input -->
                                 <form id="genericPasswordForm" class="d-none">
-                                    <div class="mb-2">
+                                    <div class="mb-2 login-field">
                                         <label for="genericPassword" class="form-label" id="credentialLabel">Password</label>
                                         <div class="input-group">
                                             <input type="password" class="form-control" id="genericPassword"
@@ -148,8 +133,8 @@
 
                                 <!-- Screen 3: OTP Token Input -->
                                 <form id="otpForm" class="d-none">
-                                    <div class="mb-2">
-                                        <label for="otp" class="form-label">One-time code</label>
+                                    <div class="mb-2 login-field">
+                                        <label for="otp" class="form-label" id="otpLabel">One-time code</label>
                                         <input type="text" class="form-control text-center" id="otp" name="otp" aria-describedby="message"
                                             placeholder="000000" inputmode="numeric" autocomplete="one-time-code"
                                             required maxlength="6" pattern="[0-9]{6}">

@@ -2,6 +2,12 @@
 // Login Helpers - Utility functions
 // ============================================================
 
+/** @brief Put routine entry guidance in its field instead of duplicating it in the status region. */
+function setFieldPrompt(fieldId, text) {
+    document.getElementById(fieldId).placeholder = text;
+    updateTextMessage('');
+}
+
 /** @brief Announce authentication progress and distinguish errors visually. */
 function updateTextMessage(text) {
     $("#message").text(text).toggleClass("is-error", /^error[:\s]/i.test(text));

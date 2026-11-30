@@ -198,16 +198,17 @@ function showNextSlot() {
 
     const { description, passwordFunction } = currentSlot.details;
 
-    updateTextMessage("Please enter your " + description);
-    $("#credentialLabel").text(description || "Password");
-
     if (passwordFunction === 5) {
         // OTP input
+        $('#otpLabel').text(description || 'One-time code');
+        setFieldPrompt('otp', 'Please enter your ' + (description || 'one-time code'));
         $("#genericPasswordForm").addClass("d-none");
         $("#otpForm").removeClass("d-none");
         $("#otp").focus();
     } else if ([1, 2].includes(passwordFunction)) {
         // Password input
+        $('#credentialLabel').text(description || 'Password');
+        setFieldPrompt('genericPassword', 'Please enter your ' + (description || 'password'));
         $("#otpForm").addClass("d-none");
         $("#genericPasswordForm").removeClass("d-none");
         $("#genericPassword").focus();
