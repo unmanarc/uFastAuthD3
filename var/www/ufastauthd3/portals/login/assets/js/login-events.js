@@ -35,6 +35,12 @@ function renderLoginBranding(app) {
 
 /** @brief Load public application settings before enabling authentication forms. */
 $(document).ready(async function () {
+    if (urlParams.get('registration') === 'expired') {
+        document.getElementById('registrationExpiredNotice').hidden = false;
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('registration');
+        window.history.replaceState(null, '', clean);
+    }
     let loginSettings;
     try {
         // The application proxy supplies its API key; domain login selects by ID.
@@ -79,6 +85,10 @@ $(document).ready(async function () {
         // Override appName to IAM_USRPORTAL
         window.location.href = "./?app=IAM_USRPORTAL";
         return;
+    }
+    if (loginSettings.registrationEnabled === true) {
+        $('#registrationLink').attr('href', 'register.html' + window.location.search);
+        $('#registrationLinkContainer').prop('hidden', false);
     }
     appName = loginSettings.app.name;
     renderLoginBranding(loginSettings.app);

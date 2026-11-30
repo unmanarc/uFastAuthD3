@@ -71,6 +71,7 @@
                                 <p class="login-card-header-message" id="message" role="status" aria-live="polite" aria-atomic="true"></p>
                             </div>
 
+                            <p id="registrationExpiredNotice" class="alert alert-warning" role="alert" hidden>Registration token expired. Please start registration again.</p>
                             <div id="screenContent">
                                 <button type="button" id="retryLoginSettings" class="btn btn-outline-primary w-100 d-none mb-3"
                                     onclick="window.location.reload()">Try again</button>
@@ -97,6 +98,10 @@
 
 
                                     <button type="submit" class="btn btn-primary w-100" disabled>Continue</button>
+                                    <!-- Registration belongs only to the username entry screen. -->
+                                    <p id="registrationLinkContainer" class="text-center mt-3" hidden>
+                                        <a id="registrationLink" href="register.html">Create an account</a>
+                                    </p>
                                 </form>
 
                                 <!-- Screen 2: Generic Input -->

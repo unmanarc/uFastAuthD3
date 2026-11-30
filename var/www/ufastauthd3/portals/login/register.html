@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="same-origin">
+    <title>Create an account</title>
+    <link rel="stylesheet" href="assets/css/bootstrap.min.css">
+    <link rel="stylesheet" href="assets/css/fontawesome.min.css">
+    <link rel="stylesheet" href="assets/css/solid.min.css">
+    <link rel="stylesheet" href="local/css/colors.css">
+    <link rel="stylesheet" href="local/css/interface.css">
+    <link rel="stylesheet" href="assets/css/login.css">
+    <script src="local/js/credentials.js"></script>
+    <script src="assets/js/otplib.global.js"></script>
+    <script src="assets/js/qrcode.min.js"></script>
+    <script src="local/js/account-images.js"></script>
+    <script defer src="assets/js/register.js"></script>
+</head>
+<body class="login-page">
+    <main class="login-layout">
+        <div class="login-form-panel"><div class="login-form-container"><div class="login-card-wrapper">
+            <div class="card login-card"><div class="card-body">
+                <div class="brand-wrapper">
+                    <div class="login-logo-slot"><img class="login-brand-mark" src="local/images/logo-white-blue.png" alt="uFastAuthD3"></div>
+                    <hr><h1>Create an account</h1>
+                    <p id="registrationStatus" class="login-card-header-message" role="status" aria-live="polite">Loading registration settings…</p>
+                </div>
+                <section id="registrationChallenge" hidden aria-label="Registration verification">
+                    <p>Complete a browser verification to start. Your browser will solve a short computational challenge.</p>
+                    <button id="startRegistration" class="btn btn-primary w-100" type="button">Verify and start registration</button>
+                </section>
+                <p id="registrationTimeRemaining" class="small text-muted text-center" role="timer" hidden></p>
+                <form id="registrationForm" hidden>
+                    <fieldset id="registrationInputs">
+                        <div id="registrationFields"></div>
+                        <div id="registrationCredentials"></div>
+                        <div id="registrationSuggestions" role="status" class="mb-3"></div>
+                        <button class="btn btn-primary w-100" type="submit">Create account</button>
+                    </fieldset>
+                </form>
+                <p class="text-center mt-3"><a id="registrationBack" href="./">Back to sign in</a></p>
+            </div></div>
+            <footer class="login-footer"><p><i class="fa-solid fa-lock" aria-hidden="true"></i> uFastAuthD3 <span id="version">{{#print_htmlescaped[$software.version]!}}</span></p></footer>
+        </div></div></div>
+    </main>
+</body>
+</html>
