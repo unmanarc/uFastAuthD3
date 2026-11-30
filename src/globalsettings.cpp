@@ -34,6 +34,8 @@ struct Setting
 static const std::vector<Setting> schema{
     {"LoginPortal.Registration.AllowSelfRegistration", "Allow user registration", "Registration", false},
     {"LoginPortal.Registration.AutoConfirm", "Automatically confirm registered accounts", "Registration", false},
+    {"LoginPortal.Registration.AttemptDelaySeconds", "Registration attempt delay (seconds)", "Registration", 10, 1, 60},
+    {"LoginPortal.Registration.SessionTimeoutSeconds", "Registration session lifetime (seconds)", "Registration", 300, 120, 900},
     {"UserInfo.DisplayFormat", "User display format", "User information", "{{USERNAME}}"},
     {"ResourceMonitor.Enabled", "Enable resource monitoring", "Resource monitor", true},
     {"ResourceMonitor.SamplesPerSeries", "Samples per resolution", "Resource monitor", 300, 1, 3000},

@@ -76,6 +76,8 @@ def global_settings_response():
     definitions = [
         ('LoginPortal.Registration.AllowSelfRegistration', 'Allow user registration', 'Registration', False, 0, 0),
         ('LoginPortal.Registration.AutoConfirm', 'Automatically confirm registered accounts', 'Registration', False, 0, 0),
+        ('LoginPortal.Registration.AttemptDelaySeconds', 'Registration attempt delay (seconds)', 'Registration', 10, 1, 60),
+        ('LoginPortal.Registration.SessionTimeoutSeconds', 'Registration session lifetime (seconds)', 'Registration', 300, 120, 900),
         ('UserInfo.DisplayFormat', 'User display format', 'User information', '{{USERNAME}}', 0, 0),
         ('ResourceMonitor.Enabled', 'Enable resource monitoring', 'Resource monitor', True, 0, 0),
         ('ResourceMonitor.SamplesPerSeries', 'Samples per resolution', 'Resource monitor', 300, 1, 3000),
@@ -560,7 +562,7 @@ def check_portal(browser, portal_name, screenshots):
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
     page.on('dialog', lambda dialog: (state['errors'].append(dialog.message), dialog.dismiss()))
-    pages = ['index', 'performance', 'logged-in-users', 'login-history', 'authentication-events', 'security-audit', 'accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'global-settings', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
+    pages = ['index', 'performance', 'logged-in-users', 'login-history', 'authentication-events', 'security-audit', 'accounts', 'unconfirmed-accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'global-settings', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
     for name in pages:
         page.goto('http://portal.test/' + name)
         page.wait_for_load_state('networkidle')
@@ -569,11 +571,11 @@ def check_portal(browser, portal_name, screenshots):
         assert page.locator('#menux [aria-current="page"]').count() == expected_active_links, f'{name}: incorrect active navigation'
         if portal_name == 'admin':
             expected_section = ('Monitoring' if name in ('index', 'performance') else
-                                'Administration' if name in ('accounts', 'applications') else
+                                'Administration' if name in ('accounts', 'unconfirmed-accounts', 'applications') else
                                 'Logs' if name in ('logged-in-users', 'login-history', 'authentication-events', 'security-audit') else 'Settings')
             assert page.locator('.page-eyebrow').text_content().strip() == expected_section, f'{name}: incorrect navigation section'
             assert page.locator('[data-navigation-section="Monitoring"] a').all_text_contents() == ['Dashboard', 'Performance']
-            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Accounts', 'Applications']
+            assert page.locator('[data-navigation-section="Administration"] a').all_text_contents() == ['Accounts', 'Unconfirmed accounts', 'Applications']
             assert page.locator('[data-navigation-section]').evaluate_all('(groups) => groups.map(group => group.dataset.navigationSection)') == ['Monitoring', 'Administration', 'Logs', 'Settings']
             settings_links = page.locator('[data-navigation-section="Settings"] a')
             assert '/account-fields' in settings_links.evaluate_all('(links) => links.map(link => link.getAttribute("href"))')
@@ -1035,9 +1037,9 @@ def check_global_settings(browser, screenshots):
     page.wait_for_function('document.querySelector("#global-settings").getAttribute("aria-busy") === "false"')
     assert page.locator('#mainview-global-settings-link').get_attribute('aria-current') == 'page'
     assert page.locator('#settings-save').is_disabled()
-    assert page.locator('[data-setting]').count() == 9
+    assert page.locator('[data-setting]').count() == 11
     assert 'AppVars' not in page.locator('#settings-fields').inner_text()
-    assert 'not implemented yet' in page.locator('#settings-fields').inner_text()
+    assert 'Accounts await administrator approval' in page.locator('#settings-fields').inner_text()
     display = page.get_by_label('User display format', exact=True)
     hostile = '<img src=x onerror=window.settingsXSS=true> {{USERNAME}}'
     display.fill(hostile)
