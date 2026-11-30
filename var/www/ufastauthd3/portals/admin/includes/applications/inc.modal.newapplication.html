@@ -6,6 +6,7 @@
         row.style.display = embedded ? 'block' : 'none';
     }
 
+    /** @brief Clear the creation form and restore its first tab. */
     function createApplicationClearParameters() {
         generateRandomKey("appKeyCreate");
         $("#appNameCreate").val('');
@@ -19,8 +20,7 @@
         $("#allowKeepMeSignedInCreate").prop("checked", false);
         toggleKeepMeSignedInVisibilityCreate();
 
-        // TODO:
-        $('.nav-tabs a:first').tab('show')
+        portalUI.resetEditorTabs('#modalCreateApplication');
     }
 
 

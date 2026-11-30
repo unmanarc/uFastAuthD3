@@ -30,32 +30,18 @@
         // Reset tab visibility and selection before applying application restrictions.
         allTabs.forEach(tab => tab.parent().show());
 
-        // Clear the previous selection
-        allTabs.forEach(tab => tab.removeClass('active'));
-
-        // Reset tab contents within the application editor
-        $('#myTabContent .tab-pane').removeClass('show active');
-
-        // Select the details tab by default
-        detailsTab.addClass('active');
-        $('#details').addClass('show active');
-
         // Apply application-specific restrictions
         if (isRestricted) {
             // Keep activities and branding available for the login portal.
             const hiddenTabs = [detailsTab, tokensTab, loginflowTab, scopesTab, rolesTab, accountsTab, advancedTab];
             hiddenTabs.forEach(tab => tab.parent().hide());
 
-            // Select the activities tab
-            detailsTab.removeClass('active');
-            $('#details').removeClass('show active');
-            activitiesTab.addClass('active');
-            $('#activities').addClass('show active');
         } else if (isNoDelete) {
             // Hide the advanced tab
             advancedTab.parent().hide();
         }
-        // Other applications retain the default details selection.
+        // Scope the reset to this modal and keep tab buttons and panes synchronized.
+        portalUI.resetEditorTabs('#modalEditApplication', isRestricted ? '#activities-tab' : '#details-tab');
     }
 
     /** @brief Load the selected application and discard stale responses. */
