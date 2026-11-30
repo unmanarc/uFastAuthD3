@@ -85,7 +85,7 @@ bool LoginPortal_ServerImpl::createService()
     }
 
     Mantids30::Server::WebRESTFul::Engine *loginWebServer = ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(config, LOG_APP, LOG_RPC, "Web Login", IAM_LOGINPORTAL_DEF_WEBROOTDIR,
-                                                                                           ConfigBuilder::Server_WebRESTFul::REST_ENGINE_MANDATORY_SSL);
+                                                                                           ConfigBuilder::Server_WebRESTFul::REST_ENGINE_MANDATORY_SSL, Globals::getAppVars());
 
     if (!loginWebServer)
     {

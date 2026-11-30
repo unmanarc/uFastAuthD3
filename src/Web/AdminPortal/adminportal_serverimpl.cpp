@@ -31,7 +31,7 @@ bool AdminPortal_ServerImpl::createService()
         return false;
     }
 
-    std::map<std::string, std::string> vars;
+    auto vars = Globals::getAppVars();
     vars["APIKEY"] = Globals::getIdentityManager()->applications->getApplicationAPIKey(IAM_ADMPORTAL_APPNAME);
 
     Mantids30::Server::WebRESTFul::Engine *adminPortalWebServer = ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(config, LOG_APP, LOG_RPC, "AdminPortal", IAM_ADMPORTAL_DEF_WEBROOTDIR,

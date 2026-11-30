@@ -31,7 +31,7 @@ bool UserPortal_ServerImpl::createService()
         return false;
     }
 
-    std::map<std::string, std::string> vars;
+    auto vars = Globals::getAppVars();
     vars["APIKEY"] = Globals::getIdentityManager()->applications->getApplicationAPIKey(IAM_USRPORTAL_APPNAME);
 
     Mantids30::Server::WebRESTFul::Engine *userPortalWebServer = ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(config, LOG_APP, LOG_RPC, "UserPortal", IAM_USRPORTAL_DEF_WEBROOTDIR,

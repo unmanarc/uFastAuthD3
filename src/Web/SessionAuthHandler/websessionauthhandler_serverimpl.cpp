@@ -124,7 +124,7 @@ bool WebSessionAuthHandler_ServerImpl::createService()
     }
 
     Mantids30::Server::WebRESTFul::Engine *webSessionAuthHandlerServer = ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(config, LOG_APP, LOG_RPC, "Web Session Auth Handler", IAM_LOGINPORTAL_DEF_WEBROOTDIR,
-                                                                                                        ConfigBuilder::Server_WebRESTFul::REST_ENGINE_NOCONFIG_JWT);
+                                                                                                        ConfigBuilder::Server_WebRESTFul::REST_ENGINE_NOCONFIG_JWT, Globals::getAppVars());
 
     if (!webSessionAuthHandlerServer)
     {

@@ -43,3 +43,17 @@ void Globals::setWebLoginServer(Mantids30::Server::WebRESTFul::APIServerCore *ne
 {
     webLoginServer = newWebLoginServer;
 }
+
+std::map<std::string, std::string> Globals::getAppVars()
+{
+    std::map<std::string, std::string> vars;
+    if (const auto appVars = pConfig.get_child_optional("AppVars"))
+    {
+        // Preserve variable names and literal values for the web builder's %NAME% expansion.
+        for (const auto &variable : *appVars)
+        {
+            vars.emplace(variable.first, variable.second.get_value<std::string>());
+        }
+    }
+    return vars;
+}

@@ -63,76 +63,47 @@ For complete instructions on generating and installing TLS/SSL certificates, see
 
 ## Step 3: Configure Internal URLs
 
-uFastAuthD3 uses internal URLs for redirects, CORS origins, and proxy configurations. All references to `localhost` must be updated to match your deployment hostnames or IP addresses.
-
-Define your base URLs:
-
-```bash
-# Example values — replace with your actual hostnames/IPs
-LOGIN_URL="https://login.localhost:8443"
-ADMIN_URL="https://admin.localhost:9443"
-USER_URL="https://user.localhost:11443"
-```
-
-### 3.1 Main Configuration (`ufastauthd3.conf`)
-
-Edit `/etc/ufastauthd3/ufastauthd3.conf`:
+Deployment values are centralized in `AppVars` in `/etc/ufastauthd3/ufastauthd3.conf`.
+The included `web_*.conf` files reference them using `%Name%` placeholders.
 
 ```ini
 AppVars {
     LoginPortalURL "https://login.localhost:8443"
+    AdminPortalURL "https://iamadmin.localhost:9443"
+    UserPortalURL "https://iamuser.localhost:11443"
+
+    LoginPortalListenAddr "0.0.0.0"
+    LoginPortalPort "8443"
+    AdminPortalListenAddr "0.0.0.0"
+    AdminPortalPort "9443"
+    UserPortalListenAddr "0.0.0.0"
+    UserPortalPort "11443"
+
+    AuthHandlerListenAddr "127.0.0.1"
+    AuthHandlerHost "127.0.0.1"
+    AuthHandlerPort "7080"
+    AppSyncListenAddr "127.0.0.1"
+    AppSyncPort "7081"
 }
 ```
 
-Update `LoginPortalURL` to your Login Portal URL.
+This is an excerpt: retain the remaining variables from the shipped configuration.
+Set the three public URLs to your deployment origins, without trailing slashes.
+The shipped admin/user origins use `iamadmin.localhost` and `iamuser.localhost`;
+change them to `admin.localhost` and `user.localhost` to match the DNS examples in
+this guide. The login URL drives login redirects and callback/logout origin checks.
 
-### 3.2 Login Portal (`web_portal_login.conf`)
+Listener addresses and ports are configured independently of public URLs so that
+reverse proxies can expose different endpoints. If you change a directly exposed
+portal port, update its public URL too. `AuthHandlerPort` is shared by the listener
+and portal proxies; `AuthHandlerHost` is the proxy destination and must be reachable,
+even if the listener binds to a wildcard address.
 
-Edit `/etc/ufastauthd3/web_portal_login.conf`:
-
-```ini
-API {
-    Origins "https://login.localhost:8443"
-}
-```
-
-Update `Origins` to your Login Portal URL. Multiple origins can be comma-separated.
-
-### 3.3 Admin Portal (`web_portal_admin.conf`)
-
-Edit `/etc/ufastauthd3/web_portal_admin.conf`:
-
-```ini
-Redirections {
-    "/login" "https://login.localhost:8443/?app=IAM_ADMPORTAL"
-}
-```
-
-Update the Login URL in the redirection rule.
-
-### 3.4 User Portal (`web_portal_user.conf`)
-
-Edit `/etc/ufastauthd3/web_portal_user.conf`:
-
-```ini
-Redirections {
-    "/login" "https://login.localhost:8443/?app=IAM_USRPORTAL"
-}
-```
-
-Update the Login URL in the redirection rule.
-
-### 3.5 Auth Handler (`web_authhandler.conf`)
-
-Edit `/etc/ufastauthd3/web_authhandler.conf`:
-
-```ini
-Login {
-    Origins "https://login.localhost:8443"
-}
-```
-
-Update `Origins` to your Login Portal URL.
+Also configure each service's `*TLSCertFile`, `*TLSKeyFile`, and `*UseIPv6` values,
+plus `AuthHandlerPrivateCAFile`, `WebResourcesDir`, `WebLogsDir`, and
+`LoginPortalHMACSecretFile`. See [Configuration Guide](CONFIG.md#appvars-section)
+for the full variable reference. Use literal values in AppVars, without nested
+placeholders. Database paths remain in the main `Auth` section.
 
 ---
 

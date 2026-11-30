@@ -5,6 +5,7 @@
 - [Overview](#overview)
 - [Configuration File Structure](#configuration-file-structure)
 - [Main Configuration File](#main-configuration-file)
+  - [AppVars Section](#appvars-section)
   - [Logs Section](#logs-section)
   - [Auth Section](#auth-section)
 - [Web Service Configuration Files](#web-service-configuration-files)
@@ -73,6 +74,60 @@ The complete configuration consists of the following files:
 ## Main Configuration File
 
 The main configuration file (`ufastauthd3.conf`) defines global settings and includes the web service configurations.
+
+### AppVars Section
+
+Edit deployment values in `AppVars` in `ufastauthd3.conf`. All five web services
+receive these variables; their configuration values use case-sensitive `%Name%`
+placeholders. For example:
+
+```ini
+AppVars {
+    LoginPortalURL "https://login.localhost:8443"
+    LoginPortalPort "8443"
+}
+
+; In web_portal_login.conf:
+LoginPortal {
+    Listener_TLS {
+        ListenPort "%LoginPortalPort%"
+    }
+    API {
+        Origins "%LoginPortalURL%"
+    }
+}
+```
+
+This is a syntax excerpt; use the complete shipped configuration for deployment.
+
+| Variable | Purpose |
+|----------|---------|
+| `LoginPortalURL` | Public login origin, login redirects, callback and logout origin checks |
+| `AdminPortalURL`, `UserPortalURL` | Public admin/user API origins (defaults: `https://iamadmin.localhost:9443`, `https://iamuser.localhost:11443`) |
+| `<Service>ListenAddr`, `<Service>Port` | Listener bind address and port |
+| `<Service>UseIPv6` | Enable IPv6 on the listener |
+| `<Service>TLSCertFile`, `<Service>TLSKeyFile` | Listener certificate and private key paths |
+| `AuthHandlerHost` | Destination host for admin/user authentication proxies |
+| `AuthHandlerPrivateCAFile` | CA certificate used to validate the Auth Handler |
+| `WebResourcesDir` | Base directory for all static resources and shared portal directories |
+| `WebLogsDir` | Directory for all web service logs |
+| `LoginPortalHMACSecretFile` | Login portal JWT HMAC secret path |
+
+`<Service>` is `AppSync`, `AuthHandler`, `LoginPortal`, `AdminPortal`, or
+`UserPortal`. `AuthHandlerPort` configures both its listener and the admin/user
+proxy destinations. Keep `AuthHandlerHost` reachable; wildcard bind addresses are
+not proxy destinations.
+
+Public URLs have no trailing slash and are independent of listener endpoints for
+reverse proxy deployments. When changing a directly exposed portal port, update
+its URL as well. Paths remain relative to the daemon's working directory unless
+absolute. Keep AppVars values literal: nested expansion depends on map order and
+is not supported by these templates. Unknown placeholders remain unchanged.
+
+`%APIKEY%` is supplied at runtime for each admin/user portal and overrides any
+AppVars entry with that name. Do not store application API keys in AppVars.
+Database paths and backend settings remain in `Auth`. The service examples below
+show the resulting values; the shipped `web_*.conf` files use AppVars placeholders.
 
 ### Example Main Configuration
 

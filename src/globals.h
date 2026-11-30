@@ -12,6 +12,8 @@
 #include "defs.h"
 
 #include <boost/property_tree/ptree.hpp>
+#include <map>
+#include <string>
 
 #define LOG_RPC Globals::rpcLog
 #define LOG_APP Globals::appLog
@@ -47,6 +49,9 @@ public:
     static std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> rpcLog;
     static std::shared_ptr<Mantids30::Runtime::Logs::AppLog> appLog;
     static boost::property_tree::ptree pConfig;
+
+    /** @brief Copy deployment variables from AppVars for web configuration substitution. */
+    static std::map<std::string, std::string> getAppVars();
     /** @brief Process-wide bounded OS histories, shared by all portals in this daemon. */
     static Mantids30::Runtime::Sensing::ResourceSensing resourceSensing;
 
