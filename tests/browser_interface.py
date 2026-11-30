@@ -71,8 +71,29 @@ def admin_log_response(endpoint, arguments):
             'start': start, 'length': length}
 
 
+def global_settings_response():
+    """Provide editable settings with real types and restart metadata."""
+    definitions = [
+        ('LoginPortal.Registration.AllowSelfRegistration', 'Allow user registration', 'Registration', False, 0, 0),
+        ('LoginPortal.Registration.AutoConfirm', 'Automatically confirm registered accounts', 'Registration', False, 0, 0),
+        ('UserInfo.DisplayFormat', 'User display format', 'User information', '{{USERNAME}}', 0, 0),
+        ('ResourceMonitor.Enabled', 'Enable resource monitoring', 'Resource monitor', True, 0, 0),
+        ('ResourceMonitor.SamplesPerSeries', 'Samples per resolution', 'Resource monitor', 300, 1, 3000),
+        ('ResourceMonitor.FastIntervalSeconds', 'Fast sampling interval (seconds)', 'Resource monitor', 3, 1, 60),
+        ('ResourceMonitor.MinuteIntervalSeconds', 'Medium sampling interval (seconds)', 'Resource monitor', 60, 1, 3600),
+        ('ResourceMonitor.HourIntervalSeconds', 'Long sampling interval (seconds)', 'Resource monitor', 3600, 1, 86400),
+        ('LoginPortal.AuthenticationTimeout', 'Authentication timeout (seconds)', 'Authentication', 300, 30, 3600)]
+    return {'revision': 0, 'restartRequired': False, 'restartAvailable': True, 'restartPending': False,
+            'settings': [{'key': key, 'label': label, 'group': group, 'value': value, 'activeValue': value,
+                          'type': 'boolean' if isinstance(value, bool) else 'integer' if isinstance(value, int) else 'string',
+                          'minimum': minimum, 'maximum': maximum, 'requiresRestart': True}
+                         for key, label, group, value, minimum, maximum in definitions]}
+
+
 def api_response(endpoint, arguments):
     """Return representative read-only data without depending on a running daemon."""
+    if endpoint == 'getGlobalSettings':
+        return global_settings_response()
     if endpoint == 'listAccountDetailFieldGroups':
         return [{'groupName': 'Personal Information', 'orderPriority': 0}, {'groupName': 'Contact Details', 'orderPriority': 1}]
     if endpoint in ('searchLoggedInUsers', 'searchLoginHistory', 'searchAuthenticationEvents', 'searchSecurityAudit'):
@@ -539,7 +560,7 @@ def check_portal(browser, portal_name, screenshots):
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
     page.on('dialog', lambda dialog: (state['errors'].append(dialog.message), dialog.dismiss()))
-    pages = ['index', 'performance', 'logged-in-users', 'login-history', 'authentication-events', 'security-audit', 'accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
+    pages = ['index', 'performance', 'logged-in-users', 'login-history', 'authentication-events', 'security-audit', 'accounts', 'applications', 'account-fields', 'authentication-schemes', 'authentication-slots', 'global-settings', 'settings'] if portal_name == 'admin' else ['dashboard', 'profile', 'applications', 'credentials']
     for name in pages:
         page.goto('http://portal.test/' + name)
         page.wait_for_load_state('networkidle')
@@ -927,6 +948,14 @@ def check_performance(browser, screenshots):
             page.locator('#resource-resolution').select_option(resolution)
         page.wait_for_function('document.querySelector("#resource-status-daemon").textContent === "Sensing"')
         assert '4 / 300 samples' in page.locator('#resource-samples-daemon').inner_text()
+    custom_interval = api_response('getResourceHistory', {'resolution': '3s'})
+    custom_interval['intervalSeconds'] = 7
+    state['responses']['getResourceHistory'] = custom_interval
+    with page.expect_response('**/api/v1/getResourceHistory*'):
+        page.locator('#resource-refresh').click()
+    page.wait_for_function('document.querySelector("#resource-resolution option:checked").textContent.includes("7 s")')
+    assert page.locator('#resource-error').is_hidden(), 'Configured sampling interval was rejected'
+    del state['responses']['getResourceHistory']
     if screenshots:
         page.screenshot(path=str(screenshots / 'admin-performance-desktop.png'), full_page=True)
     for width in (1024, 390, 320):
@@ -977,6 +1006,114 @@ def check_performance(browser, screenshots):
     assert not state['writes'], 'Performance screen issued a write'
     context.close()
     print('PASS: performance charts, missing samples, keyboard inspection, resolutions, mobile layout and errors')
+
+
+def check_global_settings(browser, screenshots):
+    """Check typed saves, restart warnings, conflicts, failures, confirmation and responsive layout."""
+    context = browser.new_context(viewport={'width': 1440, 'height': 1100}, reduced_motion='reduce')
+    state = install_routes(context, 'admin')
+    page = context.new_page()
+    page.on('pageerror', lambda error: state['errors'].append(str(error)))
+    saved = global_settings_response()
+    state['responses']['getGlobalSettings'] = saved
+
+    def update(route):
+        """Model revision-aware saved settings while keeping the active snapshot unchanged."""
+        payload = route.request.post_data_json
+        state['writes'].append({'endpoint': 'updateGlobalSettings', 'data': payload})
+        if payload['revision'] != saved['revision']:
+            route.fulfill(status=409, json={'message': 'Settings changed. Reload before saving.'})
+            return
+        for setting in saved['settings']:
+            setting['value'] = payload['values'][setting['key']]
+        saved['revision'] += 1
+        saved['restartRequired'] = any(setting['value'] != setting['activeValue'] for setting in saved['settings'])
+        route.fulfill(json=saved)
+
+    page.route('**/api/v1/updateGlobalSettings', update)
+    page.goto('http://portal.test/global-settings')
+    page.wait_for_function('document.querySelector("#global-settings").getAttribute("aria-busy") === "false"')
+    assert page.locator('#mainview-global-settings-link').get_attribute('aria-current') == 'page'
+    assert page.locator('#settings-save').is_disabled()
+    assert page.locator('[data-setting]').count() == 9
+    assert 'AppVars' not in page.locator('#settings-fields').inner_text()
+    assert 'not implemented yet' in page.locator('#settings-fields').inner_text()
+    display = page.get_by_label('User display format', exact=True)
+    hostile = '<img src=x onerror=window.settingsXSS=true> {{USERNAME}}'
+    display.fill(hostile)
+    page.get_by_label('Allow user registration', exact=True).check()
+    samples = page.get_by_label('Samples per resolution', exact=True)
+    samples.fill('0')
+    assert not samples.evaluate('(input) => input.checkValidity()')
+    samples.fill('500')
+    assert page.locator('#settings-restart').is_disabled(), 'Restart allowed unsaved changes'
+    assert page.locator('#settings-save').inner_text() == 'Save'
+    assert page.locator('#settings-restart').bounding_box()['y'] < display.bounding_box()['y']
+    page.locator('#settings-save-restart').click()
+    page.locator('#restart-confirmation').wait_for(state='visible')
+    page.locator('#restart-confirmation').get_by_role('button', name='Cancel', exact=True).click()
+    page.wait_for_function('!document.querySelector("#restart-confirmation").classList.contains("show")')
+    page.wait_for_function('document.querySelector("#settings-save").disabled')
+    page.locator('#settings-restart-notice').wait_for()
+    assert '3 saved settings' in page.locator('#settings-restart-notice').inner_text()
+    assert page.locator('#settings-fields img').count() == 0
+    assert page.evaluate('window.settingsXSS === undefined')
+    assert state['writes'][-1]['data']['values']['ResourceMonitor.SamplesPerSeries'] == 500
+    assert state['writes'][-1]['data']['values']['LoginPortal.Registration.AllowSelfRegistration'] is True
+    assert display.input_value() == hostile
+    for width in (1440, 390, 320):
+        page.set_viewport_size({'width': width, 'height': 1100})
+        assert_fits(page, f'Global settings {width}px')
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'admin-global-settings-mobile.png'), full_page=True)
+    # Saving stale settings preserves edits, and a reload recovers the current revision.
+    saved['revision'] += 1
+    display.fill('{{FIRSTNAME}}')
+    page.locator('#settings-save').click()
+    page.locator('#settings-error').wait_for()
+    assert 'Reload before saving' in page.locator('#settings-error').inner_text()
+    assert display.input_value() == '{{FIRSTNAME}}'
+    page.locator('#settings-reload').click()
+    page.wait_for_function('document.querySelector("#settings-error").hidden')
+    assert display.input_value() == hostile
+    # A write denial keeps the page readable and never schedules a restart.
+    page.route('**/api/v1/restartService', lambda route: route.fulfill(status=403, json={'message': 'Forbidden'}))
+    page.locator('#settings-restart').click()
+    page.locator('#restart-confirmation').get_by_role('button', name='Cancel', exact=True).click()
+    page.wait_for_function('!document.querySelector("#restart-confirmation").classList.contains("show")')
+    assert all(write['endpoint'] != 'restartService' for write in state['writes'])
+    page.locator('#settings-restart').click()
+    page.locator('#settings-confirm-restart').click()
+    page.locator('#settings-error').wait_for()
+    assert 'CONFIG_WRITE' in page.locator('#settings-error').inner_text()
+    page.locator('#restart-confirmation .btn-close').click()
+    page.wait_for_function('!document.querySelector("#restart-confirmation").classList.contains("show")')
+    page.goto('http://portal.test/global-settings')
+    page.wait_for_function('document.querySelector("#global-settings").getAttribute("aria-busy") === "false"')
+    page.unroute('**/api/v1/restartService')
+    state['responses']['restartService'] = {'restartPending': True}
+    page.locator('#settings-restart').click()
+    page.locator('#settings-confirm-restart').click()
+    page.wait_for_function('document.querySelector("#settings-status").textContent.startsWith("Restart requested")')
+    assert state['writes'][-1] == {'endpoint': 'restartService', 'data': {'confirm': True}}
+    assert page.locator('#settings-save').is_disabled()
+    assert page.locator('#settings-restart').is_disabled()
+    saved['restartPending'] = True
+    page.wait_for_timeout(1700)
+    assert page.locator('#settings-restart').is_disabled()
+    saved['revision'] += 100
+    saved['restartPending'] = False
+    saved['restartRequired'] = False
+    for setting in saved['settings']:
+        setting['activeValue'] = setting['value']
+    with page.expect_navigation():
+        page.wait_for_timeout(3000)
+    page.wait_for_function('document.querySelector("#global-settings").getAttribute("aria-busy") === "false"')
+    assert page.locator('#settings-restart').is_enabled()
+    assert page.locator('#settings-restart-notice').is_hidden()
+    assert not state['errors'], state['errors']
+    context.close()
+    print('PASS: global settings types, save, restart status, safe text, conflicts, permissions, confirmation and mobile layout')
 
 
 def check_session_initialization(browser):
@@ -1116,6 +1253,7 @@ def main():
             check_portal(browser, 'admin', args.screenshots)
             check_admin_dashboard(browser, args.screenshots)
             check_performance(browser, args.screenshots)
+            check_global_settings(browser, args.screenshots)
             check_admin_logs(browser, args.screenshots)
             check_portal(browser, 'user', args.screenshots)
             check_login(browser, args.screenshots)
