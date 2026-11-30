@@ -1,10 +1,10 @@
 <script>
 
+    /** @brief Clear the creation form and restore its first tab. */
     function createAuthSchemeClearParameters() {
         $("#createDescription").val('Password Authentication Scheme');
 
-        // TODO:
-        $('.nav-tabs a:first').tab('show')
+        portalUI.resetEditorTabs('#modalCreateAuthScheme');
     }
 
     function ajaxCreateAuthScheme() {

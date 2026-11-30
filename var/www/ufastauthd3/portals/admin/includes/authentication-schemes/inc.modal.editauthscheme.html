@@ -1,7 +1,9 @@
 <script>
     let authSchemeSlots = [];
     let leftSlots = [];
+    let schemeReadVersion = 0;
 
+    /** @brief Open each scheme on Details without retaining another scheme's tab. */
     function editAuthScheme(schemeId) {
         let scheme = authSchemes[schemeId];
 
@@ -9,8 +11,7 @@
         $("#editDescription").val(scheme['description']);
 
         displayAuthSchemeSlots(schemeId);
-        // TODO:
-        $('.nav-tabs a:first').tab('show')
+        portalUI.resetEditorTabs('#modalEditAuthScheme');
     }
 
     function updateAuthSchemeFromLocalVar()
@@ -133,9 +134,13 @@
         updateAuthSchemeFromLocalVar();
     }
 
+    /** @brief Reload scheme slots without accepting a response from an older selection. */
     function displayAuthSchemeSlots(schemeId) 
     {
+        const version = ++schemeReadVersion;
         authSchemeSlots = [];
+        leftSlots = [];
+        portalUI.setEditorState('#modalEditAuthScheme', 'loading');
         $.ajax({
             url: '/api/v1/listAuthenticationSlotsUsedByScheme',
             type: 'GET',
@@ -145,6 +150,9 @@
                     schemeId: schemeId
                 }),
             success: function (response) {
+                if (version !== schemeReadVersion || Number($("#editSchemeID").val()) !== Number(schemeId)) {
+                    return;
+                }
                 $("#tbody-authSchemesSlots").empty();
 
                 authSchemeSlots = response["usedSlots"];
@@ -190,8 +198,15 @@
                     let slotDescription = slot["details"]["description"];
                     $(`#selectAddSlot option[value="${slotId}"]`).text(`${slotId}: ${slotDescription}`);
                 }
+                portalUI.setEditorState('#modalEditAuthScheme', 'ready');
             },
-            error: commonFunctionError
+            error: function () {
+                if (version === schemeReadVersion && Number($('#editSchemeID').val()) === Number(schemeId)) {
+                    portalUI.setEditorState('#modalEditAuthScheme', 'error', function () {
+                        displayAuthSchemeSlots(schemeId);
+                    });
+                }
+            }
         });
     }
 

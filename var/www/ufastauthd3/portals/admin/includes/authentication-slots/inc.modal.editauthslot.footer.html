@@ -47,13 +47,7 @@
             $('#totp-tab-edit').hide();
         }
 
-        // Reset all tab states to default (clear previous tab selection)
-        $('#myTabEdit .nav-link').removeClass('active');
-        $('#myTabContentEdit > .tab-pane').removeClass('show active');
-
-        // Set details tab as active default
-        $('#details-tab-edit').addClass('active');
-        $('#detailsEdit').addClass('show active');
+        portalUI.resetEditorTabs('#modalEditAuthSlot');
     }
 
     function ajaxEditAuthSlot() {
