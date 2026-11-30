@@ -14,12 +14,23 @@
         return checkbox && checkbox.checked;
     }
 
+    /** @brief Validate template suffixes locally while leaving AppVars expansion to the server. */
+    function applicationURLForValidation(uri) {
+        // Use a neutral origin only for syntax checks; always submit the original template.
+        return uri.replace(/^%[A-Za-z_][A-Za-z0-9_]*%(?=[/?#]|$)/, 'https://appvars.invalid');
+    }
+
     function validateUriForMode(uri, embedded) {
-        if (!uri || uri.trim() === '') return true; // empty is ok
-        uri = uri.trim();
-        if (uri.startsWith('https://')) return true; // always valid
-        if (uri.startsWith('HTTPS://')) return true; // always valid
-        if (embedded && uri.startsWith('/')) return true; // embedded allows paths
+        if (!uri || uri.trim() === '') {
+            return true;
+        }
+        uri = applicationURLForValidation(uri.trim());
+        if (uri.toLowerCase().startsWith('https://')) {
+            return true;
+        }
+        if (embedded && uri.startsWith('/')) {
+            return true;
+        }
         return false;
     }
 
@@ -104,7 +115,7 @@
         // Validate WebLoginOrigins (always require https://)
         document.querySelectorAll('[id^="ulist-webLoginOriginsById-"]').forEach((input, idx) => {
             const rowId = 'ulist-webLoginOrigins-' + idx;
-            const uri = input.value.trim();
+            const uri = applicationURLForValidation(input.value.trim());
             if (uri && !uri.toLowerCase().startsWith('https://')) {
                 showRowWarning(rowId, 'Origin must start with https://');
                 hasWarnings = true;
@@ -218,23 +229,25 @@
             // Check if embedded auth mode (allows paths)
             const embedded = isEmbeddedInPortalAuthentication();
 
+            const validationRedirectURI = applicationURLForValidation(newRedirectURI);
+
             // Validate format based on embedded mode
             if (embedded) {
                 // Embedded: accept https:// URLs or / paths
-                if (!newRedirectURI.startsWith('https://') && !newRedirectURI.startsWith('/')) {
+                if (!validationRedirectURI.startsWith('https://') && !validationRedirectURI.startsWith('/')) {
                     showTextToastError("Redirect URI must start with 'https://' or '/' (internal path) for embedded auth.");
                     return;
                 }
             } else {
                 // Non-embedded: require valid https:// URL
                 try {
-                    newURL = new URL(newRedirectURI);
+                    new URL(validationRedirectURI);
                 } catch (e) {
                     showTextToastError("Invalid URL format for redirect URI.");
                     return;
                 }
 
-                if (!newRedirectURI.toLowerCase().startsWith("https://")) {
+                if (!validationRedirectURI.toLowerCase().startsWith("https://")) {
                     showTextToastError("Redirect URI must start with 'https://' for security reasons.");
                     return;
                 }
@@ -269,9 +282,11 @@
                 return;
             }
 
-            // Validate if origin is a valid URL
+            // Validate the template suffix without changing the stored origin.
+            const validationOrigin = applicationURLForValidation(newOrigin);
+            let newURL;
             try {
-                newURL = new URL(newOrigin);
+                newURL = new URL(validationOrigin);
             } catch (e) {
                 showTextToastError("Invalid URL format for origin.");
                 return;
@@ -294,7 +309,7 @@
 
 
             // Validate if origin starts with https
-            if (!newOrigin.toLowerCase().startsWith("https://")) {
+            if (!validationOrigin.toLowerCase().startsWith("https://")) {
                 showTextToastError("Origin must start with 'https://' for security reasons.");
                 return;
             }
@@ -378,23 +393,25 @@
             // Check if embedded auth mode (allows paths)
             const embedded = isEmbeddedInPortalAuthentication();
 
+            const validationCallbackURI = applicationURLForValidation(callbackURI);
+
             // Validate format based on embedded mode
             if (embedded) {
                 // Embedded: accept https:// URLs or / paths
-                if (!callbackURI.startsWith('https://') && !callbackURI.startsWith('/')) {
+                if (!validationCallbackURI.startsWith('https://') && !validationCallbackURI.startsWith('/')) {
                     showTextToastError("Callback URI must start with 'https://' or '/' (internal path) for embedded auth.");
                     return;
                 }
             } else {
                 // Non-embedded: require valid https:// URL
                 try {
-                    new URL(callbackURI);
+                    new URL(validationCallbackURI);
                 } catch (e) {
                     showTextToastError("Invalid URL format for callback URI.");
                     return;
                 }
 
-                if (!callbackURI.toLowerCase().startsWith("https://")) {
+                if (!validationCallbackURI.toLowerCase().startsWith("https://")) {
                     showTextToastError("Callback URI must start with 'https://' for security reasons.");
                     return;
                 }
