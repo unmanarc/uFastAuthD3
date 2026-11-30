@@ -10,6 +10,7 @@
 
 #include "IdentityManager/identitymanager.h"
 #include "defs.h"
+#include "globalsettings.h"
 
 #include <boost/property_tree/ptree.hpp>
 #include <map>
@@ -49,6 +50,8 @@ public:
     static std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> rpcLog;
     static std::shared_ptr<Mantids30::Runtime::Logs::AppLog> appLog;
     static boost::property_tree::ptree pConfig;
+    /** @brief Managed global settings and their active startup snapshot. */
+    static GlobalSettings globalSettings;
 
     /** @brief Copy deployment variables from AppVars for web configuration substitution. */
     static std::map<std::string, std::string> getAppVars();

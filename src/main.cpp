@@ -18,6 +18,7 @@
 
 #include "config.h"
 #include "globals.h"
+#include "processrestart.h"
 
 #include <sys/types.h>
 
@@ -102,7 +103,9 @@ public:
 
             try
             {
+                GlobalSettings::prepare(configFile);
                 boost::property_tree::info_parser::read_info(configFile, Globals::pConfig);
+                Globals::globalSettings.initialize(configFile, Globals::pConfig);
             }
             catch (const boost::property_tree::info_parser_error &ex)
             {
@@ -123,7 +126,7 @@ public:
         return true;
     }
 
-    int _start(int, char *[], Arguments::GlobalArguments *globalArguments) override
+    int _start(int argc, char *argv[], Arguments::GlobalArguments *globalArguments) override
     {
         std::string configDir = globalArguments->getCommandLineOptionValue("config-dir")->toString();
 
@@ -146,9 +149,13 @@ public:
             {
                 throw std::invalid_argument("ResourceMonitor.SamplesPerSeries must be between 1 and 3000");
             }
-            Globals::resourceSensing.start(static_cast<size_t>(capacity),
-                {{"3s", std::chrono::seconds(3)}, {"1m", std::chrono::seconds(60)},
-                 {"60m", std::chrono::seconds(3600)}}, "uFastAuthD3");
+            if (Globals::pConfig.get<bool>("ResourceMonitor.Enabled", true))
+            {
+                Globals::resourceSensing.start(static_cast<size_t>(capacity),
+                    {{"3s", std::chrono::seconds(Globals::pConfig.get<int>("ResourceMonitor.FastIntervalSeconds", 3))},
+                     {"1m", std::chrono::seconds(Globals::pConfig.get<int>("ResourceMonitor.MinuteIntervalSeconds", 60))},
+                     {"60m", std::chrono::seconds(Globals::pConfig.get<int>("ResourceMonitor.HourIntervalSeconds", 3600))}}, "uFastAuthD3");
+            }
         }
         catch (const std::exception &error)
         {
@@ -201,6 +208,9 @@ public:
 
         LOG_APP->log0(__func__, Logs::LogLevel::INFO, (globalArguments->getDaemonName() + " initialized with PID: %" PRIi32).c_str(), getpid());
 
+        ProcessRestart::configure(Globals::globalSettings, argc, argv, [](const std::string &error) {
+            LOG_APP->log0(__func__, Logs::LogLevel::CRITICAL, "Service restart failed: %s", error.c_str());
+        });
         return 0;
     }
 
