@@ -315,7 +315,18 @@ def install_routes(context, portal_name):
             state['errors'].append(f'Missing resource: {path}')
             route.fulfill(status=404, body='Not found')
             return
-        if file.suffix == '.html':
+        if path == 'auth/assets/js/auth.js':
+            # Model HTMLI's server-side API envelopes before executing the helper.
+            source = file.read_text()
+            values = {'ufad3_maxAge': 3600, 'ufad3_accountUUID': 'account-0'}
+            for name, endpoint in (('ufad3_applicationPublicData', 'getApplicationPublicData'),
+                                   ('ufad3_accountPublicData', 'getUserPublicData')):
+                values[name] = {'httpResponseCode': 200,
+                                'body': state['responses'].get(endpoint, api_response(endpoint, {}))}
+            source = re.sub(r'//<%j(?:var|func)/([^:]+):.*?%>//',
+                            lambda match: 'const ' + match[1] + ' = ' + json.dumps(values[match[1]]) + ';', source)
+            route.fulfill(content_type='application/javascript', body=source)
+        elif file.suffix == '.html':
             route.fulfill(content_type='text/html', body=expand_template(file, portal))
         else:
             route.fulfill(content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=file.read_bytes())
@@ -1119,21 +1130,17 @@ def check_global_settings(browser, screenshots):
 
 
 def check_session_initialization(browser):
-    """Check asynchronous session data, immediate renewal, logout and token-free renewal pages."""
+    """Check immediate session data, plain app initialization, renewal and logout."""
     context = browser.new_context()
     state = install_routes(context, 'user')
     state['responses']['getUserPublicData'] = {'displayName': '<b>Alex</b>', 'logins': ['alex'], 'maxAge': 5}
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
     page.route('**/login/', lambda route: route.fulfill(content_type='text/html', body='Signed out'))
-    # Hold the account response to exercise the credential page's readiness gate.
-    pending = []
-    page.route('**/auth/api/v1/getUserPublicData', lambda route: pending.append(route))
     page.goto('http://portal.test/credentials', wait_until='domcontentloaded')
-    page.wait_for_function('typeof ufad3SessionReady !== "undefined"')
-    assert not page.locator('#cred-card-0').count()
-    assert not state['writes']
-    pending[0].fulfill(json=state['responses']['getUserPublicData'])
+    assert page.evaluate('typeof ufad3SessionReady') == 'undefined'
+    assert page.evaluate('ajaxLoadInfo.constructor.name') == 'Function'
+    assert not {'getUserPublicData', 'getApplicationPublicData'} & set(state['reads'])
     page.locator('#cred-card-0').wait_for()
     page.wait_for_function('maxAgeVar === 3600')
     assert page.locator('#welcome').inner_text() == '<b>Alex</b>'
@@ -1156,7 +1163,7 @@ def check_session_initialization(browser):
     assert not state['reads'], 'Renewal page requested account data without an access token'
     assert [write['endpoint'] for write in state['writes']] == ['refreshAccessToken']
     context.close()
-    print('PASS: delayed session initialization, refresh scheduling, logout and token-free renewal')
+    print('PASS: immediate session data, plain app initialization, refresh scheduling, logout and token-free renewal')
 
 
 def check_admin_logs(browser, screenshots):

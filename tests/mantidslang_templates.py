@@ -77,7 +77,12 @@ def check_templates(renderer):
         assert all(a.get('mode') == 'MANTIDSLANG' for a in processing[0]['actions'] if a['type'] == 'PROCESS_AS')
         assert not any(re.search(regex, '/assets/js/main.js') for regex in processing[0]['uriRegexs'])
         assert processing[0].get('requireSession', False) == (name != 'login')
-    assert not any('<%' in path.read_text() for path in (WEB / 'authhandler').rglob('*.js'))
+    # The auth helper intentionally retains server-rendered session data via HTMLI.
+    rules = json.loads((WEB / 'authhandler/resources.conf').read_text())
+    helper = next(rule for rule in rules if any(re.search(regex, '/assets/js/auth.js')
+                                               for regex in rule['uriRegexs']))
+    assert helper['actions'] == [{'type': 'PROCESS_AS', 'mode': 'HTMLIENGINE'}, {'type': 'ACCEPT'}]
+    assert not helper.get('requireSession', False), 'Renewal pages must also load the helper'
     print(f'PASS: {count} native template renders, flat includes, escaping and processing rules')
 
 

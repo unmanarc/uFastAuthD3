@@ -50,7 +50,6 @@
     let snapshot = null;
     let activeRequest = null;
     let requestNumber = 0;
-    let ready = false;
     let denied = false;
 
     /** @brief Create elements using textContent so stored event text cannot inject HTML. */
@@ -140,7 +139,7 @@
 
     /** @brief Fetch the latest applied filters; ignore superseded responses. */
     async function load() {
-        if (!ready || denied) {
+        if (denied) {
             return;
         }
         const sequence = ++requestNumber;
@@ -257,11 +256,7 @@
         link.click();
         setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
     });
-    // Use the portal's existing token refresh flow before protected log reads.
-    ufad3SessionReady.then(() => {
-        ready = true;
-        load();
-    });
+    load();
     const timer = setInterval(() => {
         if (!document.hidden && !activeRequest && document.getElementById('log-auto').checked) {
             load();

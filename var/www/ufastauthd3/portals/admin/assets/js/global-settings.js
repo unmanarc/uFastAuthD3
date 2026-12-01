@@ -243,7 +243,5 @@
             event.returnValue = '';
         }
     });
-    ufad3SessionReady.then(load).catch(() => {
-        status.textContent = 'Sign in to load global settings.';
-    });
+    load();
 }());

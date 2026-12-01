@@ -25,12 +25,9 @@ const accountImages = (() => {
         container.append(image);
     }
 
-    /** @brief Refresh only the current authenticated account's avatar after session readiness. */
+    /** @brief Refresh only the current authenticated account's avatar. */
     async function refresh() {
         const version = ++refreshVersion;
-        if (!await ufad3SessionReady) {
-            return;
-        }
         try {
             const response = await fetch('/api/v1/getProfileImage', {credentials: 'same-origin', cache: 'no-store'});
             if (!response.ok) {

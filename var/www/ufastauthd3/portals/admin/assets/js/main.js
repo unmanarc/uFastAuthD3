@@ -107,11 +107,8 @@ function commonFunctionError(xhr, status, error) {
 // Site initialization.
 // =============================================
 
-/** @brief Populate the current account name once session initialization completes. */
-async function ajaxLoadInfo() {
-  const account = await ufad3SessionReady;
-  if (account) {
-    portalUI.setAccountName(account.displayName);
-    await accountImages.refresh();
-  }
+/** @brief Populate the current account name from server-rendered session data. */
+function ajaxLoadInfo() {
+  portalUI.setAccountName(ufad3_accountPublicData.body.displayName);
+  accountImages.refresh();
 }

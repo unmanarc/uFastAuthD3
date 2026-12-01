@@ -7,43 +7,15 @@
  * - sessionTimeout: Stores the ID of the setTimeout function used to manage session countdown.
  */
 
-let ufad3_applicationPublicData = null;
-let ufad3_accountPublicData = null;
-let maxAgeVar = 0;
+// Session values are rendered before this classic script executes, so applications
+// can read them directly without asynchronous initialization or jQuery.
+//<%jvar/ufad3_maxAge:maxAge%>//
+//<%jvar/ufad3_accountUUID:user%>//
+//<%jfunc/ufad3_applicationPublicData:GET/v1/getApplicationPublicData({})%>//
+//<%jfunc/ufad3_accountPublicData:GET/v1/getUserPublicData({})%>//
+
+let maxAgeVar = ufad3_maxAge;
 let sessionTimeout = null;
-
-/** @brief Read public session data through the same-origin authentication proxy. */
-async function fetchSessionPublicData(endpoint) {
-  const response = await fetch('/auth/api/v1/' + endpoint, { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error('Unable to load session data');
-  }
-  return response.json();
-}
-
-// Retokenization also loads this static helper, but must work without an access token.
-const ufad3SessionReady = window.location.pathname.startsWith('/auth/retokenize')
-  ? Promise.resolve(null)
-  : Promise.all([
-      fetchSessionPublicData('getApplicationPublicData'),
-      fetchSessionPublicData('getUserPublicData')
-    ]).then(([application, account]) => {
-      // Retain the public objects consumed by credential dialogs and logout.
-      ufad3_applicationPublicData = { body: application };
-      ufad3_accountPublicData = { body: account };
-      maxAgeVar = account.maxAge;
-      if (maxAgeVar <= 10) {
-        refreshAccessToken();
-      } else {
-        startAccessRetokenizerTimer();
-      }
-      startSessionPublicDataMonitor();
-      initSessionInactivityMonitor();
-      return account;
-    }).catch(() => {
-      updateSessionFailed();
-      return null;
-    });
 
 /** @brief Return to sign-in when the session can no longer be initialized or refreshed. */
 function updateSessionFailed() {
@@ -113,10 +85,7 @@ function retokenizeAccessToken() {
  * Logs out the user by submitting the LogoutToken via a form POST to the callback URL.
  * This causes the browser to navigate away from the current page.
  */
-async function logout() {
-  if (!await ufad3SessionReady) {
-    return;
-  }
+function logout() {
   // Check if login mode is EMBEDDED
   if (ufad3_applicationPublicData && ufad3_applicationPublicData.body.loginMode === "EMBEDDED") {
     fetch('/auth/api/v1/logout', {
@@ -498,3 +467,26 @@ function initSessionInactivityMonitor() {
         initInactivityMonitor();
     }
 }
+
+/** @brief Start session monitoring with the data already rendered by the server. */
+function initSession() {
+  // Renewal pages must work even when no valid access token remains.
+  if (window.location.pathname.startsWith('/auth/retokenize')) {
+    return;
+  }
+  if (!ufad3_applicationPublicData || ufad3_applicationPublicData.httpResponseCode !== 200 ||
+      !ufad3_accountPublicData || ufad3_accountPublicData.httpResponseCode !== 200) {
+    updateSessionFailed();
+    return;
+  }
+  maxAgeVar = ufad3_accountPublicData.body.maxAge;
+  if (maxAgeVar <= 10) {
+    refreshAccessToken();
+  } else {
+    startAccessRetokenizerTimer();
+  }
+  startSessionPublicDataMonitor();
+  initSessionInactivityMonitor();
+}
+
+initSession();

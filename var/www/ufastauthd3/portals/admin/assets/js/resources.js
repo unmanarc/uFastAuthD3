@@ -286,7 +286,7 @@ async function resourceRefresh() {
     }
 }
 
-/** @brief Bind controls once the existing cookie refresh flow is ready. */
+/** @brief Bind controls and load resource data. */
 function resourceReady() {
     if (!document.getElementById("resource-dashboard") || resourceDashboard.initialized) {
         return;
@@ -318,5 +318,5 @@ function resourceReady() {
     resourceRefresh();
 }
 
-ufad3SessionReady.then(resourceReady);
+resourceReady();
 }());

@@ -3,17 +3,21 @@
 ## Portal interface
 
 The admin, account and sign-in pages use MantidsLang. Their `resources.conf`
-rules process HTML as `MANTIDSLANG`; JavaScript remains static. Compose each page
+rules process HTML as `MANTIDSLANG`; portal JavaScript remains static. Compose each page
 with `{{#render[/includes/fragment.html]!}}` calls at the page level. The current
 renderer does not propagate the document root into rendered fragments, so do not
 nest renders. Modal header and footer fragments surround their tab contents in
 the owning page. Render server text with `print_htmlescaped`, including
 `{{#print_htmlescaped[$software.version]!}}` for the version.
 
-The static `/auth/assets/js/auth.js` fetches account and application details over
-the authentication proxy. Wait for `ufad3SessionReady` before using those details;
-`getUserPublicData.maxAge` supplies the remaining access-token lifetime. The
-retokenization page skips these reads because its access token may have expired.
+The authentication service renders `/auth/assets/js/auth.js` with `HTMLIENGINE`
+using its existing `jvar/jfunc` support. Include it as a classic script before
+application scripts; `ufad3_applicationPublicData.body` and
+`ufad3_accountPublicData.body` are available immediately, including in a plain
+`ajaxLoadInfo()` called by the page's `onload`. No readiness promise or explicit
+wait is required. Session renewal and AJAX requests use native `fetch`.
+`getUserPublicData.maxAge` supplies the remaining access-token lifetime;
+retokenization pages skip session monitor initialization.
 Sign-in fetches `getApplicationLoginPublicData` with an encoded JSON `app` query
 and enables the form after the settings arrive. The proxy API key selects embedded
 login applications and takes precedence over the query.

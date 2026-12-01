@@ -193,13 +193,10 @@
 
     refresh.addEventListener('click', loadDashboard);
     document.getElementById('showPassingChecks').addEventListener('change', renderChecks);
-    // Wait for the existing cookie refresh flow before sending protected requests.
-    ufad3SessionReady.then(function () {
-        loadDashboard();
-        timer = setInterval(function () {
-            if (!document.hidden) {
-                loadDashboard();
-            }
-        }, 60000);
-    });
+    loadDashboard();
+    timer = setInterval(function () {
+        if (!document.hidden) {
+            loadDashboard();
+        }
+    }, 60000);
 }());
