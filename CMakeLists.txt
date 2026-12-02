@@ -110,7 +110,7 @@ set(Mantids30_LIBRARIES
     Mantids30_ConfigBuilder_DataFormat_JWT
 )
 
-#set(ENV{PKG_CONFIG_PATH} "mydevelpath/ROOT/share/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+#set(ENV{PKG_CONFIG_PATH} "mydevelpath/ROOT/lib64/pkgconfig:$ENV{PKG_CONFIG_PATH}")
 
 # Iterate over the list of Mantids30 libraries and add include directories and linker flags to the target
 foreach(LIBRARY ${Mantids30_LIBRARIES})
