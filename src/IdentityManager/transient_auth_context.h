@@ -91,7 +91,7 @@ struct TransientAuthenticationContext
 
         if (doesTransientTokenNotExist)
         {
-            newTransientAuthToken.setJwtId(Core::Helpers::Random::createRandomString(16));
+            newTransientAuthToken.setJwtId(*Core::Helpers::Random::createRandomString(16));
             newTransientAuthToken.setExpirationTime(time(nullptr) + loginAuthenticationTimeout);
         }
         else

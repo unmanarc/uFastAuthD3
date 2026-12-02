@@ -40,7 +40,7 @@ bool IdentityManager::AuthController::recoverAccountMasterCredential(const Clien
         {
             return false;
         }
-        newPass = Mantids30::Core::Helpers::Random::createRandomString(16);
+        newPass = *Mantids30::Core::Helpers::Random::createRandomString(16);
         credentialData = m_parent->authController->createNewCredential(authSlots.begin()->first, newPass, true);
     }
 

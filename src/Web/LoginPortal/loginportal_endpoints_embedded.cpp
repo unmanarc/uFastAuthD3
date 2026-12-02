@@ -315,7 +315,7 @@ APIReturn LoginPortal_Endpoints::embedToken(void *context, const Mantids30::Serv
         return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Application configuration error"};
     }
 
-    std::string refreshTokenId = Mantids30::Core::Helpers::Random::createRandomString(16);
+    std::string refreshTokenId = *Mantids30::Core::Helpers::Random::createRandomString(16);
 
     JWT::Token accessToken, refreshToken;
 

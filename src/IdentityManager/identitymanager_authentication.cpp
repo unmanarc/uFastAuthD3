@@ -180,7 +180,7 @@ AuthenticationResult IdentityManager::AuthController::authenticateCredential(con
 
 std::string IdentityManager::AuthController::genRandomConfirmationToken()
 {
-    return Mantids30::Core::Helpers::Random::createRandomString(64);
+    return *Mantids30::Core::Helpers::Random::createRandomString(64);
 }
 
 AuthenticationPolicy IdentityManager::AuthController::getGlobalAuthenticationPolicy()
@@ -336,7 +336,7 @@ bool IdentityManager::AuthController::setAccountPasswordOnScheme(const ClientDet
         {
             return false;
         }
-        newPass = Mantids30::Core::Helpers::Random::createRandomString(16);
+        newPass = *Mantids30::Core::Helpers::Random::createRandomString(16);
         credentialData = m_parent->authController->createNewCredential(authSlots.begin()->slotId, newPass, true);
     }
 

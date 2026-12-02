@@ -99,7 +99,7 @@ bool IdentityManager_DB::Applications_DB::createApplication(const ClientDetails 
         // If the insertion is successful, insert another row default values into iam.applicationsAuthSettings.
         if (appInsertSuccess)
         {
-            std::string randomSecret = Mantids30::Core::Helpers::Random::createRandomString(64);
+            std::string randomSecret = *Mantids30::Core::Helpers::Random::createRandomString(64);
             tokenInsertSuccess = _parent->m_sqlConnector->qExecuteEx("INSERT INTO iam.applicationsAuthSettings (`f_appName`, `accessTokenSigningKey`, `accessTokenValidationKey`) "
                                                                      "VALUES (:appName, :signingKey, :validationKey);",
                                                                      {{":appName", MAKE_VAR(STRING, appName)},

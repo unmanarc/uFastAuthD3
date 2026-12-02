@@ -70,7 +70,7 @@ bool LoginPortal_Endpoints::token_createAndSignApplicationRefreshAndAccessJWTs(c
     if (activity == "LOGIN")
     {
         std::set<uint32_t> authenticatedSlotIdsSet = DataFormat::JSON::toUInt32Set(jwtToken->getClaim("slotIds"));
-        std::string refreshTokenId = Mantids30::Core::Helpers::Random::createRandomString(16);
+        std::string refreshTokenId = *Mantids30::Core::Helpers::Random::createRandomString(16);
 
         JWT::Token accessToken, refreshToken; //, logoutToken;
 

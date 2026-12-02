@@ -61,7 +61,7 @@ bool IdentityManager::isAccountActiveAndValidForApp(std::string_view accountUUID
 bool createPassFile(std::string_view sInitPW)
 {
 #ifndef WIN32
-    std::string initPassOutFile = "/tmp/syspwd-" + Mantids30::Core::Helpers::Random::createRandomString(8);
+    std::string initPassOutFile = "/tmp/syspwd-" + *Mantids30::Core::Helpers::Random::createRandomString(8);
 #else
     char tempPath[MAX_PATH + 1];
     GetTempPathA(MAX_PATH, tempPath);
@@ -146,7 +146,7 @@ bool IdentityManager::initializeApplicationWithScheme(std::string_view appName, 
         Applications::ApplicationAttributes attributes;
         attributes.enrollOnRegistration = appName == IAM_USRPORTAL_APPNAME;
         result = result
-            && applications->createApplication(clientDetails, performedByUUID, appName, appDescription, appURL, Mantids30::Core::Helpers::Random::createRandomString(32), performedByUUID,
+            && applications->createApplication(clientDetails, performedByUUID, appName, appDescription, appURL, *Mantids30::Core::Helpers::Random::createRandomString(32), performedByUUID,
                                                attributes, true);
         *alreadyExist = false;
     }

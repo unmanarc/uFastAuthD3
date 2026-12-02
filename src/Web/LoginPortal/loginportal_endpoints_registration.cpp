@@ -216,7 +216,7 @@ LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::getRegistrationChallenge
     const std::string id = Core::Helpers::Random::createUUIDv4();
     Session session;
     session.ip = client.ipAddress;
-    session.nonce = Core::Helpers::Random::createRandomString(48);
+    session.nonce = *Core::Helpers::Random::createRandomString(48);
     sessions.emplace(id, session);
     return noStore({{"challengeId", id}, {"nonce", session.nonce}, {"difficulty", difficulty}, {"expiresIn", 120}});
 }

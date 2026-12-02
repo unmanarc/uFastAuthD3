@@ -374,7 +374,7 @@ std::string IdentityManager_DB::Accounts_DB::getAccountDisplayName(std::string_v
         auto it = fieldValuesMap.find(tagName);
         if (it != fieldValuesMap.end())
         {
-            std::string placeholder = Core::Helpers::Random::createRandomString(16);
+            std::string placeholder = *Core::Helpers::Random::createRandomString(16);
             placeholderToValue[placeholder] = it->second;
             result.append(placeholder);
         }

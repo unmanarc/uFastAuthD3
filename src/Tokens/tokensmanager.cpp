@@ -29,7 +29,7 @@ void TokensManager::configureApplicationAccessToken(Mantids30::DataFormat::JWT::
 {
     IdentityManager *identityManager = Globals::getIdentityManager();
 
-    std::string tokenId = Mantids30::Core::Helpers::Random::createRandomString(16);
+    std::string tokenId = *Mantids30::Core::Helpers::Random::createRandomString(16);
     accessToken.setSubject(commonParams.jwtAccountName);
     accessToken.setIssuedAt(time(nullptr));
     accessToken.setExpirationTime(TokensManager::getExpirationTime(commonParams, identityManager, "accessToken", 300));
@@ -118,7 +118,7 @@ void TokensManager::configureLPToken(Mantids30::DataFormat::JWT::Token &lpToken,
     lpToken.setClaim("type", "access");
     lpToken.setClaim("app", IAM_LOGINPORTAL_APPNAME);
     lpToken.setClaim("keepAuthenticated", authContext->keepAuthenticated);
-    lpToken.setJwtId(Mantids30::Core::Helpers::Random::createRandomString(16));
+    lpToken.setJwtId(*Mantids30::Core::Helpers::Random::createRandomString(16));
 }
 
 void TokensManager::issueLPTokenCookie(APIReturn &response, const RequestContext &request, const std::shared_ptr<TransientAuthenticationContext> &authContext)
