@@ -27,8 +27,26 @@ The authentication process does not load an image codec or decompress image pixe
 
 These checks enforce upload policy and basic container structure; they do not prove that compressed pixels are decodable or that a file is harmless to every image decoder. Browsers decode images for preview and display and may reject an accepted file. The original bytes remain untrusted after storage. If complete decoding or image transformation is added later, it should run in a separate restricted process rather than in the authentication daemon.
 
-Both authenticated portals expose `GET /api/v1/getProfileImage`, returning the original JPEG, PNG or GIF data URL as `{"image": "data:image/jpeg;base64,..."}` or `{"image": null}`. Registration and handling live in the shared `AccountImages_Endpoints` module, called through `addEndpoints_ProfileImages` by each portal dispatcher. The subject always comes from the verified session, and responses use `Cache-Control: no-store`. Field visibility is respected. No account UUID parameter, public lookup or login endpoint is provided.
+The authenticated portals and session auth handler expose `GET /api/v1/getProfileImage`, returning the original JPEG, PNG or GIF data URL as `{"image": "data:image/jpeg;base64,..."}` or `{"image": null}`. Registration and handling live in the shared `AccountImages_Endpoints` module, called through `addEndpoints_ProfileImages` by each portal dispatcher and the session auth handler. The subject always comes from the verified session, and responses use `Cache-Control: no-store`. Field visibility is respected. No account UUID parameter, public lookup or login endpoint is provided.
 
 The shared `accountImages` browser helper mounts circular avatars and reusable upload controls. It runs only after authenticated portal session initialization. The user profile displays a large circular avatar; both account menus display the same photo, with initials as fallback. Preview data stays local until the user saves, and discard reloads the stored value.
 
 Image fields are excluded from token claims, account display names, directory search and column views regardless of their visibility flags. Login pages, login cookies, refresh tokens and authentication decisions do not use the photo. A 2 MiB image would exceed typical cookie limits if embedded in a JWT, so portals fetch it separately after login. API synchronization remains separately opt-in through its existing visibility setting.
+
+Applications using the `/auth` proxy can opt in through the shared `auth.js` helper
+after validating their session:
+
+```html
+<span id="account-avatar" aria-hidden="true">User</span>
+<script>
+  void ufad3LoadProfileImage(document.getElementById('account-avatar'));
+</script>
+```
+
+`ufad3LoadProfileImage(container)` fetches `/auth/api/v1/getProfileImage` with
+same-origin credentials and no caching. It accepts only bounded JPEG, PNG and GIF
+data URLs and replaces the container's children only after the browser loads the
+image. Missing photos, failed requests and decoding errors retain the existing
+fallback. Calling it with a missing container is a no-op. Loading `auth.js` alone
+does not request a photo. Applications own container sizing, image styling and
+when to call the helper; no application-specific ID or CSS is required by it.

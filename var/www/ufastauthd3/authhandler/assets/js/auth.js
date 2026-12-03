@@ -17,6 +17,41 @@
 let maxAgeVar = ufad3_maxAge;
 let sessionTimeout = null;
 
+/**
+ * @brief Load the authenticated account's inline photo into an application-owned container.
+ * @param {HTMLElement|null} container Avatar container whose current children provide the fallback.
+ * @returns {Promise<void>} Completes after fetching; the fallback remains until the image loads.
+ * @note Call after session initialization. The application owns avatar sizing and styling.
+ */
+async function ufad3LoadProfileImage(container) {
+  if (!container) {
+    return;
+  }
+  try {
+    const response = await fetch('/auth/api/v1/getProfileImage', {
+      credentials: 'same-origin', cache: 'no-store'
+    });
+    if (!response.ok) {
+      return;
+    }
+    const {image: value} = await response.json();
+    // Match the profile-image policy; never load an arbitrary URL from account data.
+    const maxBytes = 2 * 1024 * 1024;
+    if (typeof value !== 'string' || value.length > 32 + 4 * Math.ceil(maxBytes / 3) ||
+        !/^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+      return;
+    }
+    const image = document.createElement('img');
+    image.alt = '';
+    // Decode off-DOM so missing or undecodable photos leave the fallback visible.
+    image.onload = () => { container.replaceChildren(image); };
+    image.src = value;
+  } catch {
+    // An unavailable photo must not interrupt the application's authenticated session.
+  }
+}
+
+
 /** @brief Return to sign-in when the session can no longer be initialized or refreshed. */
 function updateSessionFailed() {
   alert("Session Update Failed");

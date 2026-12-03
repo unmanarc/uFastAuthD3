@@ -132,6 +132,11 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 if (UFASTAUTHD3_BUILD_TESTS)
     enable_testing()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_program(UFASTAUTHD3_NODE_EXECUTABLE node)
+    if(UFASTAUTHD3_NODE_EXECUTABLE)
+        add_test(NAME auth_profile_image COMMAND "${UFASTAUTHD3_NODE_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/auth_profile_image.test.js")
+    endif()
     add_test(NAME account_field_groups_migration COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_SOURCE_DIR}/tests/account_field_groups_migration.py)
     add_executable(ufastauthd3_template_renderer tests/template_renderer.cpp)
