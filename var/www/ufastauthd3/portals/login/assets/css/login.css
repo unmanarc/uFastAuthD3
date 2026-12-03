@@ -98,6 +98,7 @@
 .login-application-name {
     min-width: 0;
     margin: 0;
+    text-align: center;
     color: #263d57;
     font-size: 1.5rem;
     font-weight: 650;
