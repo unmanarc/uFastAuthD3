@@ -157,6 +157,77 @@ struct Fixture
     }
 };
 
+/** @brief Enforce configured login validators before scheme discovery and direct authentication. */
+static void testLoginIdentifierValidation(Fixture &f)
+{
+    f.exec("SAVEPOINT login_identifier_validation");
+    f.exec(R"(UPDATE iam.accountDetailFields SET jsonExtendedAttribs='{"behavior":{"regexpValidator":"[A-Za-z0-9_]+"}}' WHERE fieldName='USERNAME')");
+    auto settings = f.call(Method::GET, "getApplicationLoginPublicData", boost::json::object{{"app", "A"}});
+    require(settings.responseJSON()->as_object().at("loginIdentifierPatterns") == boost::json::array{"[A-Za-z0-9_]+"},
+        "Public login settings lost the configured identifier validator");
+    require(f.identity->accounts->getAccountUUIDByAccountName("alice") == "user-uuid", "Valid username lookup failed");
+
+    for (const std::string name : {"", "alice!", " alice", "alice smith", "alice\n", "áléx", "<img src=x onerror=alert(1)>"})
+    {
+        for (const std::string endpoint : {"preAuthorize", "authorize", "embedToken"})
+        {
+            auto response = f.call(Method::POST, endpoint, boost::json::object{
+                {"accountName", name}, {"app", "A"}, {"activity", "LOGIN"}, {"schemeId", 1},
+                {"currentSlotId", 1}, {"password", "secret"},
+                {"credentials", boost::json::array{boost::json::object{{"slotId", 1}, {"value", "secret"}}}}});
+            require(response.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST && !Fixture::hasLoginCookie(response),
+                "Invalid identifier advanced through " + endpoint);
+            require(!response.responseJSON()->as_object().contains("availableSchemes") && Fixture::transient(response).empty(),
+                "Invalid identifier obtained continuation state");
+        }
+    }
+    // Continuation tokens must also satisfy the current rules, regardless of request-body overrides.
+    JWT::Token transient;
+    transient.setExpirationTime(time(nullptr) + 60);
+    transient.setClaim("type", "transient");
+    transient.setClaim("accountName", "alice!");
+    transient.setClaim("app", "A");
+    transient.setClaim("schemeId", 1);
+    transient.setClaim("currentSlotId", 1);
+    require(f.call(Method::POST, "authorize", boost::json::object{
+        {"accountName", "alice"}, {"password", "secret"}}, f.jwt->signFromToken(transient, false)).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
+        "Signed continuation bypassed the current login validator");
+
+    // Valid syntax must not reveal whether an account exists.
+    for (const std::string name : {"alice", "Unknown_user123"})
+    {
+        require(!f.call(Method::POST, "preAuthorize", boost::json::object{
+            {"accountName", name}, {"app", "A"}, {"activity", "LOGIN"}}).hasError(), "Valid login syntax rejected");
+    }
+    f.exec(R"(UPDATE iam.accountDetailFields SET jsonExtendedAttribs='{"behavior":{"regexpValidator":"["}}' WHERE fieldName='USERNAME')");
+    require(f.call(Method::POST, "preAuthorize", boost::json::object{
+        {"accountName", "alice"}, {"app", "A"}, {"activity", "LOGIN"}}).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
+        "Broken login regex did not fail closed");
+
+    f.exec(R"(UPDATE iam.accountDetailFields SET jsonExtendedAttribs='{"behavior":{"regexpValidator":"[A-Za-z0-9_]+"}}' WHERE fieldName='USERNAME')");
+    AccountDetailField email;
+    email.groupName = "Test fields";
+    email.fieldType = "EMAIL";
+    email.isLoginIdentifier = true;
+    email.isUnique = true;
+    email.extendedAttributes = boost::json::object{{"behavior", boost::json::object{{"regexpValidator", "[A-Za-z0-9_]+@[A-Za-z0-9.]+"}}}};
+    require(f.identity->accounts->createAccountDetailField(f.client, "user-uuid", "LOGIN_EMAIL", email), "Create alternate login field");
+    f.exec("INSERT INTO iam.accountDetailValues(f_accountUUID,f_fieldName,value) VALUES('user-uuid','LOGIN_EMAIL','alice@example.test')");
+    require(f.identity->accounts->isValidLoginIdentifier("alice@example.test") &&
+        f.identity->accounts->getAccountUUIDByAccountName("alice@example.test") == "user-uuid", "Alternate login validator was ignored");
+
+    // A permissive alternate identifier cannot loosen validation for a stored username.
+    f.exec("UPDATE iam.accountDetailFields SET jsonExtendedAttribs=NULL WHERE fieldName='LOGIN_EMAIL'");
+    f.exec("UPDATE iam.accountDetailValues SET value='alice!' WHERE f_fieldName='USERNAME'");
+    require(f.identity->accounts->isValidLoginIdentifier("alice!") && !f.identity->accounts->getAccountUUIDByAccountName("alice!"),
+        "Another field's permissive validator bypassed username validation");
+    auto rejected = f.call(Method::POST, "authorize", boost::json::object{
+        {"accountName", "alice!"}, {"app", "A"}, {"schemeId", 1}, {"currentSlotId", 1}, {"password", "secret"}});
+    require(rejected.hasError() && !Fixture::hasLoginCookie(rejected), "Invalid stored username authenticated through an alternate rule");
+    f.exec("ROLLBACK TO login_identifier_validation");
+    f.exec("RELEASE login_identifier_validation");
+}
+
 /** @brief Verify application isolation, rollback, expiration and login continuation. */
 static void testAccountsAndAuthentication(Fixture &f)
 {
@@ -2004,6 +2075,7 @@ int main()
         testAdminDashboard(*fixture);
         testAdminLogs(*fixture);
         testPortalInitialization(*fixture);
+        testLoginIdentifierValidation(*fixture);
         testAccountsAndAuthentication(*fixture);
         testEmbeddedLogin(*fixture);
         testSessions(*fixture);

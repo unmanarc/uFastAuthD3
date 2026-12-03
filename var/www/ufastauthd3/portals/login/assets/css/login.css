@@ -51,6 +51,13 @@
     letter-spacing: -.035em;
     line-height: 1.3;
     text-align: center;
+    /* Allow long account identifiers to wrap within the heading on mobile. */
+    overflow-wrap: anywhere;
+}
+
+.brand-wrapper h1 strong {
+    color: #263d57;
+    font-weight: 650;
 }
 
 .login-logo-slot {
@@ -106,11 +113,11 @@
 }
 
 .login-scheme-name {
-    width: 100%;
     margin-bottom: 0;
     text-align: center;
     color: #596b80;
     font-size: .875rem;
+    overflow-wrap: anywhere;
 }
 
 #schemeDescription:empty,

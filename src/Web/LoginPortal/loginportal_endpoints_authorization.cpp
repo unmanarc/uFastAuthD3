@@ -35,6 +35,10 @@ APIReturn LoginPortal_Endpoints::preAuthorize(void *context, const Mantids30::Se
     // Input parameters:
     authContext->accountName = DataFormat::JSON::ASSTRING(*request.inputJSON, "accountName", ""); // ACCOUNT ID.
     std::string activityName(DataFormat::JSON::ASSTRING(*request.inputJSON, "activity", ""));     // APP ACTIVITY NAME.
+    if (!identityManager->accounts->isValidLoginIdentifier(authContext->accountName))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_login_identifier", "Enter a valid username or login identifier."};
+    }
     authContext->loadUUIDFromAccountName();
 
     // Account UUID
@@ -180,6 +184,11 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
         return {HTTP::Status::Code::S_403_FORBIDDEN,
                 "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::UNAUTHENTICATED)),
                 authResultToString(AuthenticationResult::UNAUTHENTICATED)};
+    }
+
+    if (!identityManager->accounts->isValidLoginIdentifier(authContext->accountName))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_login_identifier", "Enter a valid username or login identifier."};
     }
 
     if (authContext->currentSlotId == std::nullopt)

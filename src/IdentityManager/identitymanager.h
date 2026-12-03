@@ -100,6 +100,8 @@ public:
 
         // Lookup accountUUID by a login-identifier field value (e.g. email, username):
         virtual std::optional<std::string> getAccountUUIDByAccountName(std::string_view accountName) = 0;
+        /** @brief Check the complete value against the current validators of usable login-identifier fields. */
+        bool isValidLoginIdentifier(std::string_view accountName);
         // Get all account names (login identifiers) for a given account UUID:
         virtual std::set<std::string> getAccountNamesByAccountUUID(std::string_view accountUUID) = 0;
 

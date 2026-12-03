@@ -861,10 +861,11 @@ std::optional<std::string> IdentityManager_DB::Accounts_DB::getAccountUUIDByAcco
     // login-identifier field (isLoginIdentifier=TRUE) in accountDetailFields
     // and matching its value in accountDetailValues.
     Abstract::STRING accountUUID;
+    Abstract::STRING attributes;
 
     bool result = _parent->m_sqlConnector->qSelectSingleRow(
         R"(
-            SELECT vadv.f_accountUUID
+            SELECT vadv.f_accountUUID, vadf.jsonExtendedAttribs
             FROM iam.accountDetailValues vadv
             INNER JOIN iam.accountDetailFields vadf ON vadf.fieldName = vadv.f_fieldName
             INNER JOIN iam.accounts a ON a.accountUUID = vadv.f_accountUUID AND a.isDeleted=0
@@ -873,12 +874,16 @@ std::optional<std::string> IdentityManager_DB::Accounts_DB::getAccountUUIDByAcco
             LIMIT 1
         )",
         {{":accountName", MAKE_VAR(STRING, accountName)}},
-        {&accountUUID});
+        {&accountUUID, &attributes});
 
     if (result)
     {
         std::string uuid = accountUUID.getValue();
-        if (!uuid.empty())
+        AccountDetailField field;
+        field.isLoginIdentifier = true;
+        // Another login field's broader pattern must not authorize an invalid stored value.
+        if (!uuid.empty() && (attributes.getValue().empty() || DataFormat::JSON::parse(attributes.getValue(), field.extendedAttributes)) &&
+            field.acceptsLoginIdentifier(accountName))
         {
             return uuid;
         }

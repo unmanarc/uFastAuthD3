@@ -98,6 +98,16 @@ LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::getApplicationLoginPubli
     };
 
     result["app"] = std::move(app);
+    // Expose only login validators, without private profile-field metadata.
+    boost::json::array loginIdentifierPatterns;
+    for (const auto &[name, field] : Globals::getIdentityManager()->accounts->listAccountDetailFields())
+    {
+        if (field.isLoginIdentifier && field.fieldType != "IMAGE")
+        {
+            loginIdentifierPatterns.emplace_back(std::string(field.getRegexpValidatorText()));
+        }
+    }
+    result["loginIdentifierPatterns"] = std::move(loginIdentifierPatterns);
     result["registrationEnabled"] = Globals::pConfig.get<bool>("LoginPortal.Registration.AllowSelfRegistration", false);
 
     return boost::json::value(std::move(result));

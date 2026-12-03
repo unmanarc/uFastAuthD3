@@ -2,8 +2,11 @@
 #include "IdentityManager/ds_account.h"
 #include "IdentityManager/ds_application.h"
 #include "globals.h"
+#include <algorithm>
+#include <boost/regex.hpp>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <sys/stat.h>
 
@@ -16,6 +19,41 @@
 using namespace Mantids30;
 using namespace Mantids30::DataFormat;
 using namespace Mantids30::Runtime::Logs;
+
+bool AccountDetailField::acceptsLoginIdentifier(std::string_view value) const
+{
+    if (!isLoginIdentifier || fieldType == "IMAGE" || value.empty())
+    {
+        return false;
+    }
+    const std::string validator(getRegexpValidatorText());
+    if (validator.empty())
+    {
+        return true;
+    }
+    try
+    {
+        // Match the whole input, including for validators without explicit anchors.
+        return boost::regex_match(value.begin(), value.end(), boost::regex(validator));
+    }
+    catch (const boost::regex_error &)
+    {
+        return false;
+    }
+    catch (const std::runtime_error &)
+    {
+        // Regex complexity failures must reject input instead of escaping the request handler.
+        return false;
+    }
+}
+
+bool IdentityManager::Accounts::isValidLoginIdentifier(std::string_view accountName)
+{
+    const auto fields = listAccountDetailFields();
+    return std::any_of(fields.begin(), fields.end(), [accountName](const auto &entry) {
+        return entry.second.acceptsLoginIdentifier(accountName);
+    });
+}
 
 IdentityManager::~IdentityManager()
 {

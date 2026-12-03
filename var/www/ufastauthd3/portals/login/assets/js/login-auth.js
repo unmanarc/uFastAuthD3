@@ -10,6 +10,7 @@ let cachedLastAuthorizeResponse = null;
  * Initialize authentication flow using preAuthorize API
  */
 function initializeAuthentication(username) {
+    setLoginAccount('');
     updateTextMessage('Finding your sign-in options…');
     $.ajax({
         url: "api/v1/preAuthorize",
@@ -33,8 +34,10 @@ function initializeAuthentication(username) {
             currentSlot = currentScheme.firstSlot;
             transientToken = null;
 
+            // Keep the current method visible as literal text for future scheme selection.
             $("#schemeDescription").text(currentScheme.description + " Authentication");
             $("#currentSchemeId").val(defaultSchemeIndex);
+            setLoginAccount(username);
             showNextSlot();
         },
         error: function (xhr, status, error) {

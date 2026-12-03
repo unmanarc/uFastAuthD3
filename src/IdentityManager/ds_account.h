@@ -107,6 +107,9 @@ struct AccountDetailField
 
     [[nodiscard]] std::string_view getRegexpValidatorText() const { return Mantids30::DataFormat::JSON::ASSTRING( Mantids30::DataFormat::JSON::MEMBER_OR_NULL(extendedAttributes,"behavior"), "regexpValidator", ""); }
 
+    /** @brief Require a nonempty login identifier that fully matches this field's validator; invalid patterns fail closed. */
+    [[nodiscard]] bool acceptsLoginIdentifier(std::string_view value) const;
+
     [[nodiscard]] bool canUserEdit() const { return Mantids30::DataFormat::JSON::ASBOOL(Mantids30::DataFormat::JSON::MEMBER_OR_NULL(extendedAttributes,"security"), "canUserEdit", false); }
 
     [[nodiscard]] boost::json::object toJSON() const

@@ -138,7 +138,7 @@ def api_response(endpoint, arguments):
     if endpoint == 'getApplicationPublicData':
         return {'loginMode': 'EMBEDDED', 'session': {'enableInactivityTimeout': False}}
     if endpoint == 'getApplicationLoginPublicData':
-        return {'mode': 'DOMAIN', 'app': {'name': arguments.get('app') or 'Workspace',
+        return {'mode': 'DOMAIN', 'loginIdentifierPatterns': ['^[a-zA-Z0-9_]+$'], 'app': {'name': arguments.get('app') or 'Workspace',
                 'description': 'Workspace', 'branding': {},
                 'session': {'useSessionCookiesByDefault': True}}}
     if endpoint == 'refreshAccessToken':
@@ -746,19 +746,40 @@ def check_login(browser, screenshots):
     assert page.locator('#version').inner_text() == '3.0'
     assert page.get_by_label('Username', exact=True).get_attribute('placeholder') == 'Please enter your username'
     assert page.locator('#message').is_hidden(), 'Username prompt is duplicated outside the field'
+    assert page.get_by_role('heading', level=1).inner_text() == 'Sign in to your account'
+    assert page.locator('#loginAccountIdentity').is_hidden()
+    assert page.locator('#schemeDescription').is_hidden()
     assert_fits(page, 'Sign in')
     if screenshots:
         page.screenshot(path=str(screenshots / 'login-desktop.png'), full_page=True)
+    # Invalid identifiers must stay on this step without querying authentication schemes.
+    for username in ['<img src=x onerror=window.loginXSS=true>', 'alex smith', 'alex@example.test', 'alex!', 'áléx']:
+        before = len(state['writes'])
+        page.get_by_label('Username', exact=True).fill(username)
+        page.get_by_role('button', name='Continue', exact=True).click()
+        assert not page.locator('#username').evaluate('(input) => input.checkValidity()')
+        assert page.locator('#usernameForm').is_visible()
+        assert len(state['writes']) == before, 'Invalid login reached preAuthorize'
+        assert page.locator('#loginAccountName').text_content() == ''
+    # Programmatic submit events must also respect HTML validation.
+    page.evaluate("document.querySelector('#usernameForm').dispatchEvent(new Event('submit', {cancelable: true}))")
+    assert page.locator('#usernameForm').is_visible()
     page.get_by_label('Username', exact=True).fill('alex')
     state['fail_next'].add('preAuthorize')
     page.get_by_role('button', name='Continue', exact=True).click()
     page.wait_for_function("document.querySelector('#message').classList.contains('is-error')")
     assert page.get_by_label('Username', exact=True).is_visible(), 'Failed sign-in lookup left no retry form'
+    assert page.get_by_role('heading', level=1).inner_text() == 'Sign in to your account'
     page.get_by_role('button', name='Continue', exact=True).click()
     password = page.get_by_label('Account password', exact=True)
     password.wait_for(state='visible')
+    assert page.get_by_role('heading', level=1).inner_text() == 'Sign in as alex'
+    assert page.locator('#loginHeading strong').inner_text() == 'alex'
+    assert page.locator('#schemeDescription').inner_text() == 'Password Authentication'
     assert password.get_attribute('placeholder') == 'Please enter your Account password'
     assert page.locator('#message').is_hidden(), 'Password prompt is duplicated outside the field'
+    if screenshots:
+        page.screenshot(path=str(screenshots / 'login-account-desktop.png'), full_page=True)
     password.fill('wrong-password')
     page.locator('#genericPasswordForm').get_by_role('button', name='Show password').click()
     assert page.get_by_label('Account password', exact=True).get_attribute('type') == 'text'
@@ -768,6 +789,7 @@ def check_login(browser, screenshots):
     page.wait_for_function("document.querySelector('#message').classList.contains('is-error')")
     assert 'Check your password' in page.locator('#message').inner_text()
     assert page.get_by_label('Account password', exact=True).input_value() == ''
+    assert page.get_by_role('heading', level=1).inner_text() == 'Sign in as alex'
     for width, height in [(390, 844), (320, 480)]:
         page.set_viewport_size({'width': width, 'height': height})
         assert_fits(page, f'Sign in at {width}px')
@@ -777,6 +799,7 @@ def check_login(browser, screenshots):
         showNextSlot();
     }''')
     assert page.get_by_label('Authenticator code', exact=True).get_attribute('placeholder') == 'Please enter your Authenticator code'
+    assert page.get_by_role('heading', level=1).inner_text() == 'Sign in as alex'
     assert page.locator('#message').is_hidden(), 'OTP prompt is duplicated outside the field'
     assert_fits(page, 'OTP entry prompt')
     page.evaluate("hideAllScreens(); updateTextMessage('Set up your authenticator'); document.querySelector('#changeOtpScreen').classList.remove('d-none')")
@@ -785,6 +808,38 @@ def check_login(browser, screenshots):
     assert page.locator('#changeOtpCancelBtn').is_visible()
     if screenshots:
         page.screenshot(path=str(screenshots / 'login-mobile-mfa.png'), full_page=True)
+
+    # Explicitly permissive validators still require safe text rendering in the heading.
+    state['responses']['getApplicationLoginPublicData'] = api_response('getApplicationLoginPublicData', {})
+    state['responses']['getApplicationLoginPublicData']['loginIdentifierPatterns'] = ['']
+    for username in ['<img src=x onerror=window.loginXSS=true>', '&lt;b&gt;admin&lt;/b&gt;', 'account' * 40]:
+        page.goto('http://portal.test/?app=Workspace')
+        page.get_by_label('Username', exact=True).fill(username)
+        page.get_by_role('button', name='Continue', exact=True).click()
+        page.get_by_label('Account password', exact=True).wait_for(state='visible')
+        assert page.locator('#loginAccountName').text_content() == username
+        assert page.get_by_role('heading', level=1).inner_text() == 'Sign in as ' + username
+        assert page.locator('#loginAccountName *').count() == 0
+        assert page.evaluate('window.loginXSS === undefined')
+        assert_fits(page, 'Literal account heading on mobile')
+        page.get_by_role('button', name='Use a different account', exact=True).click()
+        page.get_by_label('Username', exact=True).wait_for(state='visible')
+        assert page.get_by_role('heading', level=1).inner_text() == 'Sign in to your account'
+        assert page.locator('#loginAccountIdentity').is_hidden()
+        assert page.locator('#loginAccountName').text_content() == ''
+    # Alternate login fields are accepted without weakening username-only rules.
+    settings = state['responses']['getApplicationLoginPublicData']
+    settings['loginIdentifierPatterns'] = ['[a-zA-Z0-9_]+', '[a-zA-Z0-9_]+@[a-zA-Z0-9.]+']
+    page.goto('http://portal.test/?app=Workspace')
+    page.get_by_label('Username', exact=True).fill('alex@example.test')
+    page.get_by_role('button', name='Continue', exact=True).click()
+    page.get_by_label('Account password', exact=True).wait_for(state='visible')
+    assert page.get_by_role('heading', level=1).inner_text() == 'Sign in as alex@example.test'
+    for patterns in [[], ['['], None]:
+        settings['loginIdentifierPatterns'] = patterns
+        page.goto('http://portal.test/?app=Workspace')
+        page.locator('#retryLoginSettings').wait_for()
+        assert page.locator('#usernameForm button[type="submit"]').is_disabled()
     assert not state['errors'], '\n'.join(state['errors'])
     context.close()
     print('PASS: sign-in, credential failure feedback, and scrollable mobile MFA')
@@ -809,7 +864,8 @@ def check_login_branding(browser, screenshots):
         ('broken', {'icon': broken, 'logo': broken}, True, False),
     ]:
         state['responses']['getApplicationLoginPublicData'] = {
-            'mode': 'DOMAIN', 'app': {'name': 'APP_WORKSPACE_INTERNAL', 'description': 'Your shared workspace',
+            'mode': 'DOMAIN', 'loginIdentifierPatterns': ['^[a-zA-Z0-9_]+$'],
+            'app': {'name': 'APP_WORKSPACE_INTERNAL', 'description': 'Your shared workspace',
                                      'branding': branding, 'session': {'useSessionCookiesByDefault': True}}}
         page.goto('http://portal.test/?app=Workspace')
         page.wait_for_load_state('networkidle')

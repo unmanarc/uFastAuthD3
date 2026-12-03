@@ -13,7 +13,8 @@ def public_registration(browser):
     context = browser.new_context()
     state = install_routes(context, 'login')
     state['responses']['getApplicationLoginPublicData'] = {
-        'registrationEnabled': False, 'app': {'name': 'A', 'session': {'useSessionCookiesByDefault': True}}}
+        'registrationEnabled': False, 'loginIdentifierPatterns': ['^[a-zA-Z0-9_]+$'],
+        'app': {'name': 'A', 'session': {'useSessionCookiesByDefault': True}}}
     page = context.new_page()
     page.on('pageerror', lambda error: state['errors'].append(str(error)))
     page.goto('http://portal.test/?app=A&redirectURI=L2FwcA==')

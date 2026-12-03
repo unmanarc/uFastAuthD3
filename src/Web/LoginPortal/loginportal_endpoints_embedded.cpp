@@ -101,6 +101,10 @@ APIReturn LoginPortal_Endpoints::embedToken(void *context, const Mantids30::Serv
     {
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::BAD_PARAMETERS)), "Missing required field: accountName"};
     }
+    if (!identityManager->accounts->isValidLoginIdentifier(accountName))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_login_identifier", "Enter a valid username or login identifier."};
+    }
     if (appName.empty())
     {
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::BAD_PARAMETERS)), "Missing required field: app"};

@@ -112,6 +112,12 @@ $(document).ready(async function () {
         }
     }
 
+    if (!configureLoginIdentifierValidation(loginSettings.loginIdentifierPatterns)) {
+        showError('Unable to load valid sign-in rules. Please try again.');
+        $('#retryLoginSettings').removeClass('d-none');
+        return;
+    }
+
     $('#usernameForm :input').prop('disabled', false);
     $('#username').focus();
 
@@ -135,6 +141,9 @@ $(document).ready(async function () {
     // Event listener for username submission
     $("#usernameForm").on("submit", function (e) {
         e.preventDefault();
+        if (!document.getElementById('username').reportValidity()) {
+            return;
+        }
         const username = $("#username").val();
         // Capture the "Keep me signed in" state as a readonly session variable
         sessionKeepAuthenticated = $("#keepAuthenticated").is(":checked");
