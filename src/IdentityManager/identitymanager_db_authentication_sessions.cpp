@@ -5,6 +5,7 @@
 
 
 #include <Mantids30/Core/Memory/a_bool.h>
+#include <Mantids30/Core/Memory/a_bin.h>
 #include <Mantids30/Core/Memory/a_datetime.h>
 #include <Mantids30/Core/Memory/a_int32.h>
 #include <Mantids30/Core/Memory/a_string.h>
@@ -90,8 +91,9 @@ boost::json::value IdentityManager_DB::AuthController_DB::searchAccountSessions(
                   `loginDateTime`, `loginIP`, `loginTLSCN`, `loginUserAgent`,
                   `refresherTokenId`, `accessTokenId`,
                   `accessTokenExpiration`, `refreshTokenExpiration`,
-                  `logoutDateTime`, `logoutReason`, )" + SESSION_STATUS_SQL + R"( AS sessionStatus
+                  `logoutDateTime`, `logoutReason`, )" + SESSION_STATUS_SQL + R"( AS sessionStatus, app.appIcon
            FROM logs.applicationAccess_accountSessions
+           LEFT JOIN iam.applications app ON app.appName = f_appName
            WHERE `f_accountUUID` = :ACCOUNTNAME
            )";
 
@@ -133,12 +135,13 @@ boost::json::value IdentityManager_DB::AuthController_DB::searchAccountSessions(
     {
         Abstract::STRING f_accountUUID, f_schemeId, f_appName, loginDateTime, loginIP, loginTLSCN, loginUserAgent;
         Abstract::STRING refresherTokenId, accessTokenId, sessionStatus;
+        Abstract::BINARY appIcon;
         Abstract::DATETIME accessTokenExpiration, refreshTokenExpiration, logoutDateTime;
         Abstract::UINT32 logoutReason;
 
         std::shared_ptr<Query> i = _parent->m_sqlConnector->qSelectWithFilters(sqlQueryStr, whereFilters, params,
                                                                                {&f_accountUUID, &f_schemeId, &f_appName, &loginDateTime, &loginIP, &loginTLSCN, &loginUserAgent, &refresherTokenId,
-                                                                                &accessTokenId, &accessTokenExpiration, &refreshTokenExpiration, &logoutDateTime, &logoutReason, &sessionStatus},
+                                                                                &accessTokenId, &accessTokenExpiration, &refreshTokenExpiration, &logoutDateTime, &logoutReason, &sessionStatus, &appIcon},
                                                                                orderByStatement, limit, offset);
 
         while (i && i->isSuccessful() && i->step())
@@ -147,6 +150,8 @@ boost::json::value IdentityManager_DB::AuthController_DB::searchAccountSessions(
                 {"f_accountUUID",          f_accountUUID.getValue()},
                 {"f_schemeId",             f_schemeId.getValue()},
                 {"f_appName",              f_appName.getValue()},
+                // Return only the public icon; retain historical rows when an application is absent.
+                {"icon",                   appIcon.isNull() ? boost::json::value(nullptr) : boost::json::value(ApplicationBranding::imageDataURL(appIcon.toString()))},
                 {"loginDateTime",          loginDateTime.getValue()},
                 {"loginIP",                loginIP.getValue()},
                 {"loginTLSCN",             loginTLSCN.getValue()},

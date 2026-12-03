@@ -205,6 +205,8 @@ def api_response(endpoint, arguments):
         return {"enabled": True, "confirmed": False, "admin": True, "blocked": False}
     if endpoint == 'searchAccountSessions':
         rows = [{"f_appName": app, "loginDateTime": "2026-11-28 12:00:00", "loginIP": "192.0.2.1",
+                 "icon": {'Workspace': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=',
+                          'Analytics': None, 'Support': 'data:image/png;base64,YmFk'}[app],
                  "loginUserAgent": {'Workspace': 'Mozilla/5.0 Firefox/132.0',
                                     'Analytics': 'Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
                                     'Support': 'Mozilla/5.0 Version/18.1 Safari/605.1.15'}[app],
@@ -501,6 +503,16 @@ def check_session_history(page, state):
     assert page.locator('#dashboardLastLoginBrowser').inner_text() == 'Browser: Firefox 132.0'
     assert table.locator('tr').count() == 3
     assert table.locator('tr').first.locator('td').nth(4).inner_text() == '-'
+    # Real icons must decode; absent and broken images retain the shared generic fallback.
+    page.wait_for_function('''() => {
+        const image = document.querySelector('#accountSessions tbody tr:first-child .application-icon img');
+        return image && image.naturalWidth > 0;
+    }''')
+    assert table.locator('tr').first.locator('.application-icon img').is_visible()
+    assert table.locator('tr').nth(1).locator('.application-icon img').count() == 0
+    assert table.locator('tr').nth(1).locator('.application-icon i').is_visible()
+    page.wait_for_function('document.querySelectorAll("#accountSessions tbody tr")[2].querySelector(".application-icon img").hidden')
+    assert table.locator('tr').nth(2).locator('.application-icon i').is_visible()
     assert [row.locator('td').nth(3).inner_text() for row in table.locator('tr').all()] == [
         'Firefox 132.0', 'Edge 130.0.0.0', 'Safari 18.1']
     # Specific browser tokens must take precedence over compatibility tokens, including on iOS.

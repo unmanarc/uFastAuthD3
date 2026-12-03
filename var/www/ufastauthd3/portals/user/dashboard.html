@@ -211,11 +211,13 @@
     columns: [
       {
         data: "f_appName", title: "Application Name",
+        /** @brief Display the configured application icon while keeping sorting and filtering text-only. */
         render: function (data, type, row) {
+          if (type !== 'display') {
+            return data || '';
+          }
           var span = document.createElement('span');
-          var icon = document.createElement('i');
-          icon.className = 'fas fa-window-maximize';
-          span.appendChild(icon);
+          span.appendChild(applicationBrandingUI.createIcon(row.icon));
           span.appendChild(document.createTextNode(' ' + (data || '')));
           return span.outerHTML;
         }

@@ -347,6 +347,7 @@ static void testSessionHistory(Fixture &f)
     f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=3 WHERE refresherTokenId='logout'");
     f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=4 WHERE refresherTokenId='revoked'");
     f.exec("UPDATE logs.applicationAccess_accountSessions SET logoutDateTime=CURRENT_TIMESTAMP,logoutReason=2 WHERE refresherTokenId='collected'");
+    f.exec("UPDATE logs.applicationAccess_accountSessions SET f_appName='missing-app' WHERE refresherTokenId='collected'");
     f.exec("UPDATE logs.applicationAccess_accountSessions SET refreshTokenExpiration=NULL WHERE refresherTokenId='missing-refresh'");
     f.exec("UPDATE logs.applicationAccess_accountSessions SET accessTokenExpiration=CURRENT_TIMESTAMP WHERE refresherTokenId='access-boundary'");
     f.exec("UPDATE logs.applicationAccess_accountSessions SET refreshTokenExpiration=CURRENT_TIMESTAMP WHERE refresherTokenId='refresh-boundary'");
@@ -360,6 +361,11 @@ static void testSessionHistory(Fixture &f)
         const std::string id(DataFormat::JSON::ASSTRING(row, "refresherTokenId", ""));
         require(DataFormat::JSON::ASSTRING(row, "sessionStatus", "") == expected.at(id), "Incorrect session status: " + id);
         require(DataFormat::JSON::ASBOOL(row, "isActive", false) == (expected.at(id) == "active"), "Legacy active flag disagrees with status");
+        if (id == "collected")
+        {
+            require(DataFormat::JSON::ASSTRING(row, "f_appName", "") == "missing-app" && row.as_object().at("icon").is_null(),
+                "Session history lost an absent application's row or icon fallback");
+        }
         if (id == "active" || id == "idle")
         {
             require(row.as_object().at("logoutDateTime").is_null(), "Open session has a synthetic logout date");
@@ -585,6 +591,14 @@ static void testApplicationBranding(Fixture &f)
 
     const auto accountApps = f.identity->applications->listAccountApplicationsFullInfo("user-uuid");
     require(std::any_of(accountApps.begin(), accountApps.end(), [&](const auto &app) { return app.appName == "A" && app.appIcon == png; }), "Account list lost icon");
+    const auto sessions = f.identity->authController->searchAccountSessions("user-uuid", boost::json::object{});
+    const auto &sessionRows = sessions.as_object().at("data").as_array();
+    require(std::any_of(sessionRows.begin(), sessionRows.end(), [&](const auto &row) {
+        return DataFormat::JSON::ASSTRING(row, "f_appName", "") == "A" && DataFormat::JSON::ASSTRING(row, "icon", "") == png;
+    }), "Dashboard session history lost the configured application icon");
+    require(std::any_of(sessionRows.begin(), sessionRows.end(), [](const auto &row) {
+        return DataFormat::JSON::ASSTRING(row, "f_appName", "") == "B" && row.as_object().at("icon").is_null();
+    }), "Session history reused another application's icon");
     const auto directory = f.identity->applications->searchApplications(boost::json::object{{"start", 0}, {"length", 10}});
     const auto &rows = directory.as_object().at("data").as_array();
     require(std::any_of(rows.begin(), rows.end(), [&](const auto &row) {
