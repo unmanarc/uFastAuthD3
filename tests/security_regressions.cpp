@@ -1930,6 +1930,69 @@ static void testRegistration(Fixture &f)
     Globals::pConfig = original;
 }
 
+/** @brief Reject incomplete administrator-created accounts before inserting any account data. */
+static void testAdminAccountRequiredFields(Fixture &f)
+{
+    auto *accounts = f.identity->accounts;
+    for (const std::string name : {"ADMIN_REQUIRED_TEXT", "ADMIN_REQUIRED_CHECK"})
+    {
+        AccountDetailField field;
+        field.groupName = "Test fields";
+        field.isOptionalField = false;
+        field.fieldType = name == "ADMIN_REQUIRED_CHECK" ? "CHECKBOX" : "TEXTAREA";
+        field.extendedAttributes = boost::json::object{{"security", boost::json::object{{"canUserView", true}}}};
+        require(accounts->createAccountDetailField(f.client, "user-uuid", name, field), "Create required admin field");
+    }
+    auto endpoints = std::make_shared<Endpoints>();
+    AdminPortal_Endpoints::addEndpoints(endpoints);
+    HTTPv1_Base::Request http;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    boost::json::value input = boost::json::object{
+        {"secretTempPass", "AdminPassword!9"}, {"slotId", 1},
+        {"applications", boost::json::array{boost::json::object{{"name", IAM_USRPORTAL_APPNAME}}}}};
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    request.explicitInputJSON = &input;
+    Server::WebRESTFul::Security::ReceivedAuth authenticated;
+    authenticated.hasVerifiedJWTAccessTokenCookie = true;
+    const auto before = accounts->listAccounts().size();
+
+    // Missing arrays, omitted fields, empty strings and nonstring values must all fail without a partial account.
+    const boost::json::object unchecked{{"name", "ADMIN_REQUIRED_CHECK"}, {"value", "false"}};
+    for (const auto &values : std::vector<boost::json::value>{
+        nullptr, boost::json::array{},
+        boost::json::array{unchecked},
+        boost::json::array{boost::json::object{{"name", "ADMIN_REQUIRED_TEXT"}, {"value", "Profile details"}}},
+        boost::json::array{unchecked, boost::json::object{{"name", "ADMIN_REQUIRED_TEXT"}, {"value", ""}}},
+        boost::json::array{unchecked, boost::json::object{{"name", "ADMIN_REQUIRED_TEXT"}, {"value", nullptr}}},
+        boost::json::array{unchecked, boost::json::object{{"name", "ADMIN_REQUIRED_TEXT"}, {"value", 123}}}})
+    {
+        input.as_object()["fieldValues"] = values;
+        APIReturn response;
+        require(endpoints->handleEndpoint(Method::POST, "createAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) ==
+            Endpoints::HandleResult::SUCCESS, "Dispatch admin account creation");
+        require(response.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST &&
+            DataFormat::JSON::ASSTRING(*response.responseJSON(), "error", "") == "required_field", "Incomplete admin account accepted");
+        require(accounts->listAccounts().size() == before, "Required-field rejection left a partial account");
+    }
+
+    // A required boolean may legitimately be false; optional fields can remain absent.
+    input.as_object()["fieldValues"] = boost::json::array{
+        boost::json::object{{"name", "USERNAME"}, {"value", "admin-created-required-test"}},
+        boost::json::object{{"name", "ADMIN_REQUIRED_TEXT"}, {"value", "Required profile detail"}},
+        boost::json::object{{"name", "ADMIN_REQUIRED_CHECK"}, {"value", "false"}}};
+    APIReturn response;
+    require(endpoints->handleEndpoint(Method::POST, "createAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) ==
+        Endpoints::HandleResult::SUCCESS && !response.hasError(), "Complete admin account rejected: " + boost::json::serialize(*response.responseJSON()));
+    const auto account = accounts->getAccountUUIDByAccountName("admin-created-required-test");
+    require(account && accounts->listAccounts().size() == before + 1, "Complete admin account was not created");
+    const auto stored = accounts->getAccountDetailFieldValues(*account);
+    require(stored.at("ADMIN_REQUIRED_TEXT").value == "Required profile detail" && stored.at("ADMIN_REQUIRED_CHECK").value == "false",
+        "Required admin details were not persisted");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -1955,6 +2018,7 @@ int main()
         testAccountDeletion(*fixture);
         testApplicationURLVariables(*fixture);
         testGlobalSettings(*fixture);
+        testAdminAccountRequiredFields(*fixture);
         testRegistrationPasswordPolicy();
         auto *registrationFixture = new Fixture();
         testRegistration(*registrationFixture);

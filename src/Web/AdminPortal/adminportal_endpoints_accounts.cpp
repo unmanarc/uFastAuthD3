@@ -104,6 +104,7 @@ APIReturn AdminPortal_Endpoints_Accounts::confirmAccount(void *, const RequestCo
     return {};
 }
 
+/** @brief Create an administrator-managed account only after all mandatory details are supplied. */
 APIReturn AdminPortal_Endpoints_Accounts::createAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails)
 {
     APIReturn response;
@@ -176,6 +177,17 @@ APIReturn AdminPortal_Endpoints_Accounts::createAccount(void *context, const Req
         if (!fieldName.empty())
         {
             fieldValues[fieldName] = fieldValue;
+        }
+    }
+
+    // Validate the current schema before inserting any account or relationship rows.
+    const auto fields = Globals::getIdentityManager()->accounts->listAccountDetailFields();
+    for (const auto &[name, field] : fields)
+    {
+        const auto value = fieldValues.find(name);
+        if (!field.isOptionalField && (value == fieldValues.end() || value->second.empty()))
+        {
+            return {HTTP::Status::Code::S_400_BAD_REQUEST, "required_field", "Please complete the required field: " + name};
         }
     }
 

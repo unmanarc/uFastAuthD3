@@ -10,6 +10,7 @@
         document.getElementById("newpass1").value = proposedPasswd;
     }
 
+    /** @brief Reset account inputs and block submission until the field schema is loaded. */
     function createAccountClearParameters() {
 
         // Reset all password fields to empty
@@ -28,23 +29,29 @@
         document.getElementById("isAdmin").checked = false;
         document.getElementById("isBlocked").checked = false;
 
+        document.getElementById("createAccountButton").disabled = true;
+
         // Clear the dynamic detail fields container
         document.getElementById("detailFieldsContainer").innerHTML = "";
     }
 
-    // Map fieldType values to HTML input types
+    /** @brief Map configured field types to native input types. */
     function getInputType(fieldType) {
         switch (fieldType) {
             case 'PASSWORD': return 'password';
             case 'EMAIL': return 'email';
             case 'NUMBER': return 'number';
+            case 'DATE': return 'date';
+            case 'IMAGE': return 'hidden';
             case 'CHECKBOX': return 'checkbox';
             default: return 'text';
         }
     }
 
-    // Load detail fields with isLoginIdentifier=true when the modal opens
+    /** @brief Render required details and login identifiers in their configured groups and field order. */
     function loadDetailFieldsForNewAccount() {
+        document.getElementById("createAccountButton").disabled = true;
+        document.getElementById("detailFieldsLoader").style.display = "";
         $.ajax({
             url: '/api/v1/listDetailFields',
             type: 'GET',
@@ -53,27 +60,19 @@
                 var container = document.getElementById("detailFieldsContainer");
                 container.innerHTML = "";
 
-                // Filter fields where isLoginIdentifier is true
-                var loginFields = [];
-                for (var i = 0; i < response.length; i++) {
-                    if (response[i].isLoginIdentifier === true) {
-                        loginFields.push(response[i]);
-                    }
-                }
+                // Optional login identifiers remain available alongside all mandatory fields.
+                var accountFields = response.filter(function (field) {
+                    return field.isLoginIdentifier === true || field.isOptionalField === false;
+                });
+                // The shared renderer orders groups; append each group's fields by priority and key.
+                accountFields.sort(function (a, b) {
+                    return (a.orderPriority ?? 0) - (b.orderPriority ?? 0) ||
+                        a.fieldName.localeCompare(b.fieldName);
+                });
+                var groups = portalUI.createAccountFieldGroups(container, accountFields);
 
-                if (loginFields.length === 0) {
-                    container.innerHTML = "<p class='text-muted'>No login identifier fields configured.</p>";
-                    return;
-                }
-
-                // Add section header
-                var headerRow = document.createElement("tr");
-                headerRow.innerHTML = '<td colspan="2"><h6>Login Identifier Fields</h6><hr></td>';
-                container.appendChild(headerRow);
-
-                // Render each login identifier field
-                for (var i = 0; i < loginFields.length; i++) {
-                    var field = loginFields[i];
+                for (var i = 0; i < accountFields.length; i++) {
+                    var field = accountFields[i];
                     var fieldName = field.fieldName;
                     var fieldDescription = field.description || fieldName;
                     var fieldType = field.fieldType || 'TEXTLINE';
@@ -90,7 +89,10 @@
                     label.setAttribute("for", "detailField_" + fieldName);
                     label.innerText = fieldDescription + ":";
                     if (!isOptional) {
-                        label.innerHTML += "<span class='text-danger'>*</span >";
+                        var requiredMarker = document.createElement("span");
+                        requiredMarker.className = "text-danger";
+                        requiredMarker.textContent = " *";
+                        label.appendChild(requiredMarker);
                     }
                     labelCell.appendChild(label);
 
@@ -102,7 +104,7 @@
                         textarea.className = "form-control";
                         textarea.placeholder = fieldDescription;
                         textarea.rows = 3;
-                        if (!isOptional) textarea.required = true;
+                        textarea.required = !isOptional;
                         inputCell.appendChild(textarea);
                     } else if (fieldType === 'CHECKBOX') {
                         var checkbox = document.createElement("input");
@@ -117,20 +119,31 @@
                         input.name = "detailField_" + fieldName;
                         input.className = "form-control";
                         input.placeholder = fieldDescription;
-                        if (!isOptional) input.required = true;
+                        input.required = !isOptional;
+                        input.dataset.requiredField = String(!isOptional);
                         inputCell.appendChild(input);
                     }
 
                     row.appendChild(labelCell);
                     row.appendChild(inputCell);
-                    container.appendChild(row);
+                    groups.get(field.groupName || '').appendChild(row);
+                    if (fieldType === 'IMAGE') {
+                        accountImages.mount(input, {...field, extendedAttribs: field.extendedAttributes}, function () {});
+                    }
                 }
+                document.getElementById("createAccountButton").disabled = false;
             },
-            error: commonFunctionError
+            error: function (xhr, textStatus, errorThrown) {
+                // Keep creation disabled when the required field definitions are unavailable.
+                commonFunctionError(xhr, textStatus, errorThrown);
+            },
+            complete: function () {
+                document.getElementById("detailFieldsLoader").style.display = "none";
+            }
         });
     }
 
-    // Collect values from dynamic detail fields
+    /** @brief Serialize each account detail once, preserving false checkbox values. */
     function collectDetailFieldValues() {
         var fieldValues = [];
         var container = document.getElementById("detailFieldsContainer");
@@ -156,7 +169,28 @@
         return fieldValues;
     }
 
+    /** @brief Validate required details and native input constraints before creating the account. */
     function ajaxCreateAccount() {
+        if (document.getElementById("createAccountButton").disabled) {
+            return;
+        }
+        var inputs = document.getElementById("detailFieldsContainer").querySelectorAll("[id^='detailField_']");
+        for (var i = 0; i < inputs.length; i++) {
+            var input = inputs[i];
+            if (input.dataset.imageLoading === 'true') {
+                showTextToastError("Please wait for your image to finish loading.");
+                return;
+            }
+            // Hidden image values do not participate in native constraint validation.
+            if (input.dataset.requiredField === 'true' && !input.value) {
+                showTextToastError("Please complete the required field: " + input.placeholder);
+                input.focus();
+                return;
+            }
+            if (!input.reportValidity()) {
+                return;
+            }
+        }
         var pwdCheck = checkPasswordReq($("#newpass0").val(), 12);
 
         if ($("#newpass0").val() != $("#newpass1").val()) {
@@ -225,18 +259,10 @@
                     </div>
                 </div>
 
+                <!-- Group boxes share the layout and ordering used by the account details editor. -->
+                <div id="detailFieldsContainer"></div>
+
                 <table width=100% style=" border-spacing: 10px;   border-collapse: separate;">
-
-                    <!-- Dynamic detail fields will be inserted here -->
-                    <tbody id="detailFieldsContainer">
-                    </tbody>
-
-                    <tr>
-                        <td colspan="2" align="">
-                        </td>
-                    </tr>
-
-
                     <tr>
                         <td colspan="2" align="">
                             <h6>Temporary Master Password</h6>
@@ -315,7 +341,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn bfsuccess btn-primary" onclick="javascript:ajaxCreateAccount()">Create
+                <button type="button" id="createAccountButton" class="btn bfsuccess btn-primary" disabled onclick="javascript:ajaxCreateAccount()">Create
                     Account</button>
             </div>
         </div>
