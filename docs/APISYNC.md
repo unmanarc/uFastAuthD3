@@ -24,6 +24,9 @@ All existing active helpers are available: `performAPISynchronizationRequest`,
 `getApplicationJWTValidationKey`, including the credential-map overloads.
 `updateApplicationBranding` sends icon/logo patches without changing permissions;
 see [Application branding](APPLICATION-BRANDING.md) for limits and examples.
+`loadPNG(log, path, maxBytes)` and `loadJPG(log, path, maxBytes)` read local images,
+check their container format and return base64 data URLs with the matching MIME
+type. File, size or format failures log a warning and return `std::nullopt`.
 Successful requests return the server JSON (possibly an empty object); failed
 HTTP/transport requests return JSON null. Logger and parameter pointers must be
 non-null. Credentials use `APP` in the query string and `APIKEY` in the JSON body.

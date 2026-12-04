@@ -4,6 +4,7 @@
 #include <Mantids30/Runtime/Logs/applog.h>
 #include <boost/property_tree/ptree.hpp>
 #include <cstdint>
+#include <cstddef>
 #include <string>
 #include <optional>
 #include <map>
@@ -109,6 +110,26 @@ std::optional<boost::json::value> getApplicationJWTConfig(Mantids30::Runtime::Lo
 /** @brief Fetch the validation key using APP and APIKEY variables; return nullopt on failure. */
 std::optional<std::string> getApplicationJWTValidationKey(Mantids30::Runtime::Logs::AppLog *log, uFastAuthD3::APISync::APISyncParameters *proxyParameters,
                                                           const std::map<std::string, std::string> &vars);
+
+/**
+ * @brief Read a bounded PNG file and encode it as an image/png base64 data URL.
+ * @param log Application logger (must not be null).
+ * @param path Path to the PNG file; relative paths use the working directory.
+ * @param maxBytes Maximum binary file size before base64 encoding (zero rejects all files).
+ * @return A data URL, or nullopt with a warning for unreadable, empty, oversized or malformed files.
+ * @note The raster container is inspected without decoding pixels or transforming the image.
+ */
+std::optional<std::string> loadPNG(Mantids30::Runtime::Logs::AppLog *log, const std::string &path, std::size_t maxBytes);
+
+/**
+ * @brief Read a bounded JPEG file and encode it as an image/jpeg base64 data URL.
+ * @param log Application logger (must not be null).
+ * @param path Path to the JPEG file; relative paths use the working directory.
+ * @param maxBytes Maximum binary file size before base64 encoding (zero rejects all files).
+ * @return A data URL, or nullopt with a warning for unreadable, empty, oversized or malformed files.
+ * @note The raster container is inspected without decoding pixels or transforming the image.
+ */
+std::optional<std::string> loadJPG(Mantids30::Runtime::Logs::AppLog *log, const std::string &path, std::size_t maxBytes);
 
 /**
  * @brief Synchronize an application's icon and/or logo independently of its permissions.

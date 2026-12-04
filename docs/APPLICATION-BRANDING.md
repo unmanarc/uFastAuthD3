@@ -60,15 +60,17 @@ pkg-config module. Call the dedicated helper during application initialization:
 
 ```cpp
 #include <uFastAuthD3/APISync/apisync.h>
-#include <Mantids30/Core/Helpers/encoders.h>
 
-// Read the icon/logo files as binary strings using your application's file loader.
-const boost::json::object branding{
-    {"icon", "data:image/png;base64," +
-        Mantids30::Core::Helpers::Encoders::encodeToBase64(iconBytes)},
-    {"logo", "data:image/png;base64," +
-        Mantids30::Core::Helpers::Encoders::encodeToBase64(logoBytes)}
-};
+// Omit unavailable images to preserve their existing remote values.
+boost::json::object branding;
+if (const auto icon = uFastAuthD3::APISync::loadPNG(log, "icon.png", 64 * 1024))
+{
+    branding["icon"] = *icon;
+}
+if (const auto logo = uFastAuthD3::APISync::loadJPG(log, "logo.jpg", 256 * 1024))
+{
+    branding["logo"] = *logo;
+}
 const auto result = uFastAuthD3::APISync::updateApplicationBranding(
     log, &syncParameters, appName, apiKey, branding);
 if (result.is_null())
@@ -77,5 +79,10 @@ if (result.is_null())
 }
 ```
 
-Use the matching MIME type for JPEG/WebP files. To clear a logo on every startup,
+The loaders inspect PNG/JPEG containers, preserve the original bytes and produce
+the matching MIME type regardless of the filename extension. They return
+`std::nullopt` with a warning for unreadable, empty, oversized or malformed files,
+including files whose actual format differs from the selected loader. No pixel
+decoding, conversion or resizing is performed. Use `loadPNG` for PNG logos too.
+For WebP files, supply an `image/webp` base64 data URL. To clear a logo on every startup,
 send `"logo": null`; omit it to leave the administrator's logo in place.

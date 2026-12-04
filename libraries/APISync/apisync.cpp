@@ -1,16 +1,69 @@
 #include "apisync.h"
 
+#include <Mantids30/Core/Helpers/encoders.h>
+#include <Mantids30/Core/Memory/images.h>
 #include <Mantids30/DataFormat/JSON/streamable_json.h>
 #include <Mantids30/Network/Sockets/socket_tls.h>
 #include <Mantids30/Protocol/HTTP/httpv1_base.h>
 #include <Mantids30/Protocol/HTTP/httpv1_client.h>
 #include <string>
+#include <fstream>
+#include <limits>
+#include <string_view>
 #include <Mantids30/ConfigBuilder/DataFormat_JWT/config_builder.h>
 
 using namespace Mantids30;
 using namespace Mantids30::Network::Sockets;
 using namespace uFastAuthD3;
 
+namespace uFastAuthD3::APISync::Detail {
+/**
+ * @brief Read a bounded raster container, verify its MIME type and encode its original bytes.
+ * @param log Logger receiving file and format diagnostics.
+ * @param path Local image path.
+ * @param maxBytes Maximum binary file size before allocation and encoding.
+ * @param mimeType Required image format, independent of the filename extension.
+ * @return A data URL, or nullopt after logging a recoverable file or format failure.
+ */
+static std::optional<std::string> loadImage(Mantids30::Runtime::Logs::AppLog *log, const std::string &path,
+                                          std::size_t maxBytes, std::string_view mimeType)
+{
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    const auto size = input.tellg();
+    if (!input || size <= 0 || static_cast<std::uintmax_t>(size) > maxBytes)
+    {
+        log->log0(__func__, Runtime::Logs::WARNING, "Cannot read branding image or size exceeds %zu bytes: %s", maxBytes, path.c_str());
+        return std::nullopt;
+    }
+    // Bound allocation before reading; callers can omit failures to preserve remote images.
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    input.seekg(0);
+    if (!input.read(bytes.data(), static_cast<std::streamsize>(bytes.size())))
+    {
+        log->log0(__func__, Runtime::Logs::WARNING, "Cannot read branding image: %s", path.c_str());
+        return std::nullopt;
+    }
+    // Inspect the container without loading codecs or decompressing image pixels.
+    const auto info = Core::Memory::Images::inspect(bytes,
+        {maxBytes, std::numeric_limits<std::uint32_t>::max(), std::numeric_limits<std::uint32_t>::max()});
+    if (!info || info->mimeType != mimeType)
+    {
+        log->log0(__func__, Runtime::Logs::WARNING, "Invalid or unexpected branding image format: %s", path.c_str());
+        return std::nullopt;
+    }
+    return "data:" + std::string(mimeType) + ";base64," + Core::Helpers::Encoders::encodeToBase64(bytes);
+}
+} // namespace uFastAuthD3::APISync::Detail
+
+std::optional<std::string> APISync::loadPNG(Mantids30::Runtime::Logs::AppLog *log, const std::string &path, std::size_t maxBytes)
+{
+    return Detail::loadImage(log, path, maxBytes, "image/png");
+}
+
+std::optional<std::string> APISync::loadJPG(Mantids30::Runtime::Logs::AppLog *log, const std::string &path, std::size_t maxBytes)
+{
+    return Detail::loadImage(log, path, maxBytes, "image/jpeg");
+}
 
 // ==================== MAIN FACTORY FUNCTIONS ====================
 
