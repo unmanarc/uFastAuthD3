@@ -42,7 +42,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
         const auto query = m_sqlConnector->qSelect(sql, inputs, outputs);
         if (!query || !query->isSuccessful() || !query->step())
         {
-            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR,
+            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR,
                           "Failed to read dashboard aggregate '%s': %s", *names.begin(),
                           query ? query->getLastSQLError().c_str() : "Query unavailable");
             return std::nullopt;
@@ -176,7 +176,7 @@ std::optional<boost::json::object> IdentityManager_DB::getAdminDashboard()
             {{":weekStart", MAKE_VAR(DATETIME, weekStart)}, {":now", MAKE_VAR(DATETIME, now)}}, {&bucket, &count});
         if (!query || !query->isSuccessful())
         {
-            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to read dashboard activity: %s",
+            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to read dashboard activity: %s",
                           query ? query->getLastSQLError().c_str() : "Query unavailable");
             return false;
         }

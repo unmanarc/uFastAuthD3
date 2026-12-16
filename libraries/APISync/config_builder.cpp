@@ -18,14 +18,14 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Builder::createJWTValidator(
     const auto syncConfig = ptr.get_child_optional("APISync");
     if (!syncConfig)
     {
-        log->log0(__func__, LogLevel::ERROR, "Missing APISync configuration for remote JWT validation.");
+        log->log0(__func__, LogLevel::ERR, "Missing APISync configuration for remote JWT validation.");
         return nullptr;
     }
     APISync::APISyncParameters parameters;
     parameters.loadFromInfoTree(*syncConfig);
     if (parameters.apiSyncHost.empty())
     {
-        log->log0(__func__, LogLevel::ERROR, "Missing APISyncHost for remote JWT validation.");
+        log->log0(__func__, LogLevel::ERR, "Missing APISyncHost for remote JWT validation.");
         return nullptr;
     }
     return APISync::createJWTValidator(log, &parameters, vars);
@@ -43,7 +43,7 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Builder::createJWTSigner(
 {
     if (ptr.get<bool>(configClassName + ".UseAPISync", false))
     {
-        log->log0(__func__, LogLevel::ERROR, "Remote JWT signing is not supported.");
+        log->log0(__func__, LogLevel::ERR, "Remote JWT signing is not supported.");
         return nullptr;
     }
     return LocalBuilder::createJWTSigner(log, ptr, configClassName, vars);

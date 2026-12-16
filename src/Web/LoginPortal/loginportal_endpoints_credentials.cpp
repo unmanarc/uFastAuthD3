@@ -54,7 +54,7 @@ APIReturn LoginPortal_Endpoints::changeCredential(void *context, const RequestCo
 
     if (!identityManager->authController->changeAccountCredential(authClientDetails, authContext->accountUUID, authContext->accountUUID, newCredential, slotId))
     {
-        LOG_APP->log2(__func__, authContext->accountUUID, authClientDetails.ipAddress, Logs::LogLevel::ERROR,
+        LOG_APP->log2(__func__, authContext->accountUUID, authClientDetails.ipAddress, Logs::LogLevel::ERR,
                       "Failed to save the credential change for slot %u.", slotId);
         return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Internal Error: Failed to change the credential."};
     }

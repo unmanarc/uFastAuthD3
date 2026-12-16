@@ -36,7 +36,7 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
 
     if (!tg.isValid())
     {
-        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERR,
                       "Failed to begin the inactivity extension transaction.");
         return false;
     }
@@ -49,7 +49,7 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
     if (!success)
     {
         // Rollback on failure and return false.
-        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERR,
                       "Failed to delete the previous inactivity extension; requesting transaction rollback.");
         return tg.finalize(false);
     }
@@ -63,7 +63,7 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
     if (!success)
     {
         // Rollback on failure and return false.
-        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERR,
                       "Failed to save the inactivity extension; requesting transaction rollback.");
         return tg.finalize(false);
     }
@@ -72,7 +72,7 @@ bool IdentityManager_DB::Accounts_DB::extendInactivity(std::string_view accountU
     const bool committed = tg.finalize();
     if (!committed)
     {
-        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERR,
                       "Failed to commit the inactivity extension transaction.");
     }
     return committed;

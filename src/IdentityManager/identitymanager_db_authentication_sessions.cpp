@@ -42,7 +42,7 @@ bool IdentityManager_DB::AuthController_DB::isApplicationSessionActive(std::stri
          {":tokenId", MAKE_VAR(STRING, refresherTokenId)}, {":now", MAKE_VAR(DATETIME, time(nullptr))}}, {});
     if (!query || !query->isSuccessful())
     {
-        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log1(__func__, accountUUID, Runtime::Logs::LogLevel::ERR,
                       "Failed to query active sessions for application '%s'.", std::string(appName).c_str());
         return false;
     }

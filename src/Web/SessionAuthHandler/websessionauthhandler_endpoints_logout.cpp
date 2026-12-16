@@ -72,7 +72,7 @@ APIReturn WebSessionAuthHandler_Endpoints::appLogout(void *context, const Reques
         JWT::VerifyError verifyError = JWT::VerifyError::NONE;
         if (!validator)
         {
-            LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::ERROR,
+            LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::ERR,
                           "Logout rejected: JWT validation unavailable for application '%s'.", appName.c_str());
             response.setError(HTTP::Status::Code::S_401_UNAUTHORIZED, "invalid_refresher", "Invalid refresh token.");
             return response;
@@ -94,7 +94,7 @@ APIReturn WebSessionAuthHandler_Endpoints::appLogout(void *context, const Reques
         }
         if (!identityManager->authController->logoutApplicationAuthLog(refreshToken.getSubject(), appName, refreshToken.getJwtId(), IdentityManager::LogoutReason::UserInitiated))
         {
-            LOG_APP->log2(__func__, refreshToken.getSubject(), authClientDetails.ipAddress, Logs::LogLevel::ERROR,
+            LOG_APP->log2(__func__, refreshToken.getSubject(), authClientDetails.ipAddress, Logs::LogLevel::ERR,
                           "Failed to close the application session during logout for application '%s'.", appName.c_str());
             response.setError(HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "internal_error", "Failed to close the session.");
             return response;

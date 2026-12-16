@@ -37,7 +37,7 @@ bool JWTDynamicTokenValidatorFunction(const std::string &accessTokenStr, std::st
     // Missing or unsupported application keys must reject authentication safely.
     if (!validator)
     {
-        LOG_APP->log1(__func__, "", Logs::LogLevel::ERROR,
+        LOG_APP->log1(__func__, "", Logs::LogLevel::ERR,
                       "JWT validation unavailable for application '%s': missing or unsupported validation configuration.", appNameStr.c_str());
         return false;
     }

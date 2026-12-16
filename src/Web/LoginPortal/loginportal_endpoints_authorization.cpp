@@ -237,7 +237,7 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
 
         if (requiredAuthSlots.empty())
         {
-            LOG_APP->log2(__func__, authContext->accountUUID, clientDetails.ipAddress, Logs::LogLevel::ERROR,
+            LOG_APP->log2(__func__, authContext->accountUUID, clientDetails.ipAddress, Logs::LogLevel::ERR,
                           "Authorization cannot advance: scheme %u has no required factor left for verified slot %u.",
                           authContext->schemeId, authContext->currentSlotId.value());
             // Why...? at least should exist 1 left.

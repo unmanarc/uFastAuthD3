@@ -72,21 +72,21 @@ std::optional<boost::json::value> uFastAuthD3::APISync::getApplicationJWTConfig(
     const std::map<std::string, std::string>::const_iterator itAppName = vars.find("APP");
     if (itAppName == vars.end())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Missing 'APP' variable in JWT configuration request.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Missing 'APP' variable in JWT configuration request.");
         return std::nullopt;
     }
 
     const std::map<std::string, std::string>::const_iterator itApiKey = vars.find("APIKEY");
     if (itApiKey == vars.end())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Missing 'APIKEY' variable in JWT configuration request.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Missing 'APIKEY' variable in JWT configuration request.");
         return std::nullopt;
     }
 
     boost::json::value response = uFastAuthD3::APISync::getApplicationJWTConfig(log, proxyParameters, itAppName->second, itApiKey->second);
     if (response.is_null())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to get JWT configuration from API.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to get JWT configuration from API.");
         return std::nullopt;
     }
 
@@ -98,21 +98,21 @@ std::optional<std::string> uFastAuthD3::APISync::getApplicationJWTValidationKey(
     const std::map<std::string, std::string>::const_iterator itAppName = vars.find("APP");
     if (itAppName == vars.end())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Missing 'APP' variable in JWT validation key request.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Missing 'APP' variable in JWT validation key request.");
         return std::nullopt;
     }
 
     const std::map<std::string, std::string>::const_iterator itApiKey = vars.find("APIKEY");
     if (itApiKey == vars.end())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Missing 'APIKEY' variable in JWT validation key request.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Missing 'APIKEY' variable in JWT validation key request.");
         return std::nullopt;
     }
 
     boost::json::value response = uFastAuthD3::APISync::getApplicationJWTValidationKey(log, proxyParameters, itAppName->second, itApiKey->second);
     if (response.is_null() || !response.is_string())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to get JWT validation key from API.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to get JWT validation key from API.");
         return std::nullopt;
     }
 
@@ -125,7 +125,7 @@ boost::json::value APISync::performAPISynchronizationRequest(Mantids30::Runtime:
 {
     if (!jsonRequest.is_null() && !jsonRequest.is_object())
     {
-        log->log0(__func__, Runtime::Logs::LogLevel::ERROR, "API request payload must be an object or null.");
+        log->log0(__func__, Runtime::Logs::LogLevel::ERR, "API request payload must be an object or null.");
         return {};
     }
     std::shared_ptr<Socket_Stream> connection;
@@ -148,7 +148,7 @@ boost::json::value APISync::performAPISynchronizationRequest(Mantids30::Runtime:
                 log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::DEBUG, "Using private CA from path: '%s'.", proxyParameters->privateCAPath.c_str());
                 if (!socket->tlsKeys.loadCAFromPEMFile(proxyParameters->privateCAPath))
                 {
-                    log->log0(__func__, Runtime::Logs::LogLevel::ERROR, "Failed to load the private CA.");
+                    log->log0(__func__, Runtime::Logs::LogLevel::ERR, "Failed to load the private CA.");
                     return {};
                 }
             }
@@ -202,7 +202,7 @@ boost::json::value APISync::performAPISynchronizationRequest(Mantids30::Runtime:
         {
             if (client.serverResponse.status.getCode() != Mantids30::Protocol::HTTP::Status::Code::S_200_OK)
             {
-                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to retrieve Response. Error code: %d. = %s", static_cast<int>(client.serverResponse.status.getCode()),
+                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to retrieve Response. Error code: %d. = %s", static_cast<int>(client.serverResponse.status.getCode()),
                           (boost::json::serialize(*strJSONResponse->getValue())).c_str());
             }
             else
@@ -213,12 +213,12 @@ boost::json::value APISync::performAPISynchronizationRequest(Mantids30::Runtime:
         }
         else
         {
-            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to parse API response. Error code: %d.", static_cast<int>(msg));
+            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to parse API response. Error code: %d.", static_cast<int>(msg));
         }
     }
     else
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to connect to API server at %s:%d.", proxyParameters->apiSyncHost.c_str(), proxyParameters->apiSyncPort);
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to connect to API server at %s:%d.", proxyParameters->apiSyncHost.c_str(), proxyParameters->apiSyncPort);
     }
 
     return {};

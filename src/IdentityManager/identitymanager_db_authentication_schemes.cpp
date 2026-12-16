@@ -169,7 +169,7 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
     DB::Common::Transaction transaction(*_parent->m_sqlConnector);
     if (!transaction.isValid())
     {
-        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERR,
                       "Failed to begin the authentication scheme update transaction for scheme %u.", schemeId);
         return false;
     }
@@ -178,7 +178,7 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
     std::string deleteSql = "DELETE FROM `iam`.`authenticationSchemeUsedSlots` WHERE `f_schemeId` = :schemeId;";
     if (!_parent->m_sqlConnector->qExecuteEx(deleteSql, {{":schemeId", MAKE_VAR(UINT32, schemeId)}}))
     {
-        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERR,
                       "Failed to remove existing slots for scheme %u; transaction rollback will be attempted.", schemeId);
         return false; // If deletion fails, return false
     }
@@ -193,7 +193,7 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
                                                              {":orderPriority", MAKE_VAR(UINT32, slot.orderPriority)},
                                                              {":optional", MAKE_VAR(BOOL, slot.optional)}}))
         {
-            LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+            LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERR,
                           "Failed to insert slot %u into scheme %u; transaction rollback will be attempted.", slot.slotId, schemeId);
             return false;
         }
@@ -206,7 +206,7 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotUsedByScheme
     const bool committed = transaction.finalize();
     if (!committed)
     {
-        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERROR,
+        LOG_APP->log2(__func__, performedBy, clientDetails.ipAddress, Runtime::Logs::LogLevel::ERR,
                       "Failed to commit the authentication scheme update transaction for scheme %u.", schemeId);
     }
     return committed;
