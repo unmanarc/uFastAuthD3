@@ -43,7 +43,7 @@ private:
 
     struct CookieProperties
     {
-        Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy sameSitePolicy = Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy::STRICT;
+        Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy sameSitePolicy = Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy::STRICT_MODE;
         bool sessionCookie = false;
         bool secure = true;
         bool httpOnly = true;
