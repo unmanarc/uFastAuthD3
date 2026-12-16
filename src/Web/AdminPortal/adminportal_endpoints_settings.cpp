@@ -7,11 +7,11 @@ using namespace Mantids30;
 void AdminPortal_Endpoints_Settings::addEndpoints_Settings(const std::shared_ptr<Endpoints> &endpoints)
 {
     using Requirements = Server::WebRESTFul::Security::Requirements;
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "getGlobalSettings", Requirements::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "getGlobalSettings", Requirements::JWT_COOKIE_AUTH,
                            {"CONFIG_READ"}, nullptr, &getGlobalSettings);
-    endpoints->addEndpoint(Protocol::HTTP::Method::PUT, "updateGlobalSettings", Requirements::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_PUT, "updateGlobalSettings", Requirements::JWT_COOKIE_AUTH,
                            {"CONFIG_WRITE"}, nullptr, &updateGlobalSettings);
-    endpoints->addEndpoint(Protocol::HTTP::Method::POST, "restartService", Requirements::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_POST, "restartService", Requirements::JWT_COOKIE_AUTH,
                            {"CONFIG_WRITE"}, nullptr, &restartService);
 }
 
@@ -39,7 +39,7 @@ AdminPortal_Endpoints_Settings::APIReturn AdminPortal_Endpoints_Settings::update
     }
     catch (const std::exception &error)
     {
-        LOG_APP->log0(__func__, Runtime::Logs::LogLevel::ERROR, "Cannot save global settings: %s", error.what());
+        LOG_APP->log0(__func__, Runtime::Logs::LogLevel::ERR, "Cannot save global settings: %s", error.what());
         return {Protocol::HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "settings_write_failed", "Global settings could not be saved"};
     }
 }

@@ -14,10 +14,10 @@ void AdminPortal_Endpoints_Monitoring::addEndpoints_Monitoring(const std::shared
 {
     using SecurityRequirements = Mantids30::Server::WebRESTFul::Security::Requirements;
     // The response covers all four domains, so every corresponding read scope is required.
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "getDashboard", SecurityRequirements::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "getDashboard", SecurityRequirements::JWT_COOKIE_AUTH,
                            {"ACCOUNT_READ", "AUTH_READ", "APP_READ", "CONFIG_READ"}, nullptr, &getDashboard);
     // OS process and host information is restricted to configuration readers.
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "getResourceHistory", SecurityRequirements::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "getResourceHistory", SecurityRequirements::JWT_COOKIE_AUTH,
                            {"CONFIG_READ"}, nullptr, &getResourceHistory);
 }
 

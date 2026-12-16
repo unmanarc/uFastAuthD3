@@ -34,12 +34,12 @@ void WebSessionAuthHandler_Endpoints::addEndpoints(const std::shared_ptr<Endpoin
 
     addEndpoints_ProfileImages(endpoints);
 
-    endpoints->addEndpoint(HTTP::Method::GET, "getLogoutCallbackURL", SecurityRequirements::NONE, {}, nullptr, &getLogoutCallbackURL);
-    endpoints->addEndpoint(HTTP::Method::POST, "refreshAccessToken", SecurityRequirements::NONE, {}, nullptr, &refreshAccessToken);            // Using refresh token auth.
-    endpoints->addEndpoint(HTTP::Method::GET, "getApplicationPublicData", SecurityRequirements::NONE, {}, nullptr, &getApplicationPublicData); // Using refresh token auth.
-    endpoints->addEndpoint(HTTP::Method::GET, "getUserPublicData", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &getUserPublicData);    // Using refresh token auth.
-    endpoints->addEndpoint(HTTP::Method::POST, "logout", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &appLogout);
-    endpoints->addEndpoint(HTTP::Method::POST, "callback", SecurityRequirements::NONE, {}, nullptr, &callback);
+    endpoints->addEndpoint(HTTP::Method::_GET, "getLogoutCallbackURL", SecurityRequirements::NONE, {}, nullptr, &getLogoutCallbackURL);
+    endpoints->addEndpoint(HTTP::Method::_POST, "refreshAccessToken", SecurityRequirements::NONE, {}, nullptr, &refreshAccessToken);            // Using refresh token auth.
+    endpoints->addEndpoint(HTTP::Method::_GET, "getApplicationPublicData", SecurityRequirements::NONE, {}, nullptr, &getApplicationPublicData); // Using refresh token auth.
+    endpoints->addEndpoint(HTTP::Method::_GET, "getUserPublicData", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &getUserPublicData);    // Using refresh token auth.
+    endpoints->addEndpoint(HTTP::Method::_POST, "logout", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &appLogout);
+    endpoints->addEndpoint(HTTP::Method::_POST, "callback", SecurityRequirements::NONE, {}, nullptr, &callback);
     endpoints->setEndpointOptions("callback", OptionsHandlerConfig().insertAllowedOrigin(Globals::pConfig.get<std::string>("AppVars.LoginPortalURL", "")).setAllowCredentials(true));
 }
 

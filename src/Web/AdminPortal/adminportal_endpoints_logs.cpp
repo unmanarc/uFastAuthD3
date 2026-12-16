@@ -22,14 +22,14 @@ bool boundedInteger(const boost::json::value &value, uint64_t minimum, uint64_t 
 void AdminPortal_Endpoints_Logs::addEndpoints_Logs(const std::shared_ptr<Endpoints> &endpoints)
 {
     using Security = Server::WebRESTFul::Security::Requirements;
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "searchLoggedInUsers", Security::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "searchLoggedInUsers", Security::JWT_COOKIE_AUTH,
                            {"ACCOUNT_READ", "AUTH_READ", "APP_READ"}, nullptr, &searchLoggedInUsers);
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "searchLoginHistory", Security::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "searchLoginHistory", Security::JWT_COOKIE_AUTH,
                            {"ACCOUNT_READ", "AUTH_READ", "APP_READ"}, nullptr, &searchLoginHistory);
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "searchAuthenticationEvents", Security::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "searchAuthenticationEvents", Security::JWT_COOKIE_AUTH,
                            {"ACCOUNT_READ", "AUTH_READ"}, nullptr, &searchAuthenticationEvents);
     // The audit spans account, application, authentication and configuration changes.
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "searchSecurityAudit", Security::JWT_COOKIE_AUTH,
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "searchSecurityAudit", Security::JWT_COOKIE_AUTH,
                            {"ACCOUNT_READ", "AUTH_READ", "APP_READ", "CONFIG_READ"}, nullptr, &searchSecurityAudit);
 }
 

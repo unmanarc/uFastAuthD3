@@ -7,7 +7,7 @@ using namespace Mantids30;
 void AccountImages_Endpoints::addEndpoints_ProfileImages(const std::shared_ptr<Endpoints> &endpoints)
 {
     // The current subject needs no account-directory permission to read their own photo.
-    endpoints->addEndpoint(Protocol::HTTP::Method::GET, "getProfileImage",
+    endpoints->addEndpoint(Protocol::HTTP::Method::_GET, "getProfileImage",
         Server::WebRESTFul::Security::Requirements::JWT_COOKIE_AUTH, {}, nullptr, &getProfileImage);
 }
 

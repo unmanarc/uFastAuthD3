@@ -15,14 +15,14 @@ using namespace Mantids30::Protocol;
 void AdminPortal_Endpoints_ApplicationsScopes::addEndpoints_Scopes(const std::shared_ptr<Endpoints> &endpoints)
 {
     using SecurityRequirements = Mantids30::Server::WebRESTFul::Security::Requirements;
-    endpoints->addEndpoint(HTTP::Method::POST, "addApplicationScopeToAccount", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &addApplicationScopeToAccount);
-    endpoints->addEndpoint(HTTP::Method::DELETE, "removeApplicationScopeFromAccount", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &removeApplicationScopeFromAccount);
+    endpoints->addEndpoint(HTTP::Method::_POST, "addApplicationScopeToAccount", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &addApplicationScopeToAccount);
+    endpoints->addEndpoint(HTTP::Method::_DELETE, "removeApplicationScopeFromAccount", SecurityRequirements::JWT_COOKIE_AUTH, {"ACCOUNT_MODIFY"}, nullptr, &removeApplicationScopeFromAccount);
 
-    endpoints->addEndpoint(HTTP::Method::POST, "createApplicationScope", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &createApplicationScope);
-    endpoints->addEndpoint(HTTP::Method::DELETE, "removeApplicationScope", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &removeApplicationScope);
-    endpoints->addEndpoint(HTTP::Method::PUT, "addApplicationScopeToRole", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &addApplicationScopeToRole);
-    endpoints->addEndpoint(HTTP::Method::DELETE, "removeApplicationScopeFromRole", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &removeApplicationScopeFromRole);
-    endpoints->addEndpoint(HTTP::Method::GET, "searchApplicationScopes", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_READ"}, nullptr, &searchApplicationScopes);
+    endpoints->addEndpoint(HTTP::Method::_POST, "createApplicationScope", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &createApplicationScope);
+    endpoints->addEndpoint(HTTP::Method::_DELETE, "removeApplicationScope", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &removeApplicationScope);
+    endpoints->addEndpoint(HTTP::Method::_PUT, "addApplicationScopeToRole", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &addApplicationScopeToRole);
+    endpoints->addEndpoint(HTTP::Method::_DELETE, "removeApplicationScopeFromRole", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_MODIFY"}, nullptr, &removeApplicationScopeFromRole);
+    endpoints->addEndpoint(HTTP::Method::_GET, "searchApplicationScopes", SecurityRequirements::JWT_COOKIE_AUTH, {"APP_READ"}, nullptr, &searchApplicationScopes);
 }
 
 APIReturn AdminPortal_Endpoints_ApplicationsScopes::addApplicationScopeToAccount(void *context, const RequestContext &request, ClientDetails &authClientDetails)

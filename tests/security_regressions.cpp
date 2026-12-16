@@ -129,7 +129,7 @@ struct Fixture
     /** @brief Begin or continue password authentication with the same browser contract. */
     APIReturn authorize(uint32_t slot = 1, const std::string &bearer = "")
     {
-        return call(Method::POST, "authorize", boost::json::object{
+        return call(Method::_POST, "authorize", boost::json::object{
             {"accountName", "alice"}, {"app", "A"}, {"schemeId", 1},
             {"currentSlotId", slot}, {"password", "secret"}}, bearer);
     }
@@ -137,7 +137,7 @@ struct Fixture
     /** @brief Replace a factor using a signed intermediate login token. */
     APIReturn change(uint32_t slot, const std::string &bearer)
     {
-        return call(Method::PUT, "changeCredential", boost::json::object{
+        return call(Method::_PUT, "changeCredential", boost::json::object{
             {"slotId", slot}, {"newCredential", boost::json::object{
                 {"hash", Core::Helpers::Crypto::calcSHA256("secret")},
                 {"mustChange", false}, {"slotDetails", boost::json::object{{"passwordFunction", 1}}}}}}, bearer);
@@ -162,7 +162,7 @@ static void testLoginIdentifierValidation(Fixture &f)
 {
     f.exec("SAVEPOINT login_identifier_validation");
     f.exec(R"(UPDATE iam.accountDetailFields SET jsonExtendedAttribs='{"behavior":{"regexpValidator":"[A-Za-z0-9_]+"}}' WHERE fieldName='USERNAME')");
-    auto settings = f.call(Method::GET, "getApplicationLoginPublicData", boost::json::object{{"app", "A"}});
+    auto settings = f.call(Method::_GET, "getApplicationLoginPublicData", boost::json::object{{"app", "A"}});
     require(settings.responseJSON()->as_object().at("loginIdentifierPatterns") == boost::json::array{"[A-Za-z0-9_]+"},
         "Public login settings lost the configured identifier validator");
     require(f.identity->accounts->getAccountUUIDByAccountName("alice") == "user-uuid", "Valid username lookup failed");
@@ -171,7 +171,7 @@ static void testLoginIdentifierValidation(Fixture &f)
     {
         for (const std::string endpoint : {"preAuthorize", "authorize", "embedToken"})
         {
-            auto response = f.call(Method::POST, endpoint, boost::json::object{
+            auto response = f.call(Method::_POST, endpoint, boost::json::object{
                 {"accountName", name}, {"app", "A"}, {"activity", "LOGIN"}, {"schemeId", 1},
                 {"currentSlotId", 1}, {"password", "secret"},
                 {"credentials", boost::json::array{boost::json::object{{"slotId", 1}, {"value", "secret"}}}}});
@@ -189,18 +189,18 @@ static void testLoginIdentifierValidation(Fixture &f)
     transient.setClaim("app", "A");
     transient.setClaim("schemeId", 1);
     transient.setClaim("currentSlotId", 1);
-    require(f.call(Method::POST, "authorize", boost::json::object{
+    require(f.call(Method::_POST, "authorize", boost::json::object{
         {"accountName", "alice"}, {"password", "secret"}}, f.jwt->signFromToken(transient, false)).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
         "Signed continuation bypassed the current login validator");
 
     // Valid syntax must not reveal whether an account exists.
     for (const std::string name : {"alice", "Unknown_user123"})
     {
-        require(!f.call(Method::POST, "preAuthorize", boost::json::object{
+        require(!f.call(Method::_POST, "preAuthorize", boost::json::object{
             {"accountName", name}, {"app", "A"}, {"activity", "LOGIN"}}).hasError(), "Valid login syntax rejected");
     }
     f.exec(R"(UPDATE iam.accountDetailFields SET jsonExtendedAttribs='{"behavior":{"regexpValidator":"["}}' WHERE fieldName='USERNAME')");
-    require(f.call(Method::POST, "preAuthorize", boost::json::object{
+    require(f.call(Method::_POST, "preAuthorize", boost::json::object{
         {"accountName", "alice"}, {"app", "A"}, {"activity", "LOGIN"}}).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
         "Broken login regex did not fail closed");
 
@@ -221,7 +221,7 @@ static void testLoginIdentifierValidation(Fixture &f)
     f.exec("UPDATE iam.accountDetailValues SET value='alice!' WHERE f_fieldName='USERNAME'");
     require(f.identity->accounts->isValidLoginIdentifier("alice!") && !f.identity->accounts->getAccountUUIDByAccountName("alice!"),
         "Another field's permissive validator bypassed username validation");
-    auto rejected = f.call(Method::POST, "authorize", boost::json::object{
+    auto rejected = f.call(Method::_POST, "authorize", boost::json::object{
         {"accountName", "alice!"}, {"app", "A"}, {"schemeId", 1}, {"currentSlotId", 1}, {"password", "secret"}});
     require(rejected.hasError() && !Fixture::hasLoginCookie(rejected), "Invalid stored username authenticated through an alternate rule");
     f.exec("ROLLBACK TO login_identifier_validation");
@@ -461,21 +461,21 @@ static void testEmbeddedLogin(Fixture &f)
     const boost::json::value input = boost::json::object{
         {"accountName", "alice"}, {"app", "A"}, {"schemeId", 1},
         {"credentials", boost::json::array{boost::json::object{{"slotId", 1}, {"value", "secret"}}}}};
-    auto response = f.call(Method::POST, "embedToken", input);
+    auto response = f.call(Method::_POST, "embedToken", input);
     require(!response.hasError(), "Embedded login failed");
     JWT::Token access;
     require(f.jwt->verify(std::string(DataFormat::JSON::ASSTRING(*response.responseJSON(), "accessToken", "")), &access), "Embedded token already expired or invalid");
     require(access.getSubject() == "user-uuid", "Embedded token subject contains the login alias");
 
     f.setCredential(1, true);
-    require(f.call(Method::POST, "embedToken", input).hasError(), "Embedded login bypassed mandatory reset");
+    require(f.call(Method::_POST, "embedToken", input).hasError(), "Embedded login bypassed mandatory reset");
     f.exec("UPDATE iam.authenticationSlots SET canSkipWhenExpired=1 WHERE slotId=1");
     f.exec("UPDATE iam.accountCredentials SET expiration='2000-01-01 00:00:00' WHERE f_accountUUID='user-uuid' AND f_AuthSlotId=1");
-    require(f.call(Method::POST, "embedToken", input).hasError(), "Skippable expiration bypassed explicit reset");
+    require(f.call(Method::_POST, "embedToken", input).hasError(), "Skippable expiration bypassed explicit reset");
     f.exec("UPDATE iam.accountCredentials SET mustChange=0 WHERE f_accountUUID='user-uuid' AND f_AuthSlotId=1");
-    require(!f.call(Method::POST, "embedToken", input).hasError(), "Explicitly skippable expiration rejected");
+    require(!f.call(Method::_POST, "embedToken", input).hasError(), "Explicitly skippable expiration rejected");
     f.exec("UPDATE iam.authenticationSlots SET canSkipWhenExpired=0 WHERE slotId=1");
-    require(f.call(Method::POST, "embedToken", input).hasError(), "Embedded login bypassed non-skippable expiration");
+    require(f.call(Method::_POST, "embedToken", input).hasError(), "Embedded login bypassed non-skippable expiration");
     f.setCredential(1, false);
 
     f.exec("UPDATE iam.applicationsAuthSettings SET accessTokenValidationKey=NULL WHERE f_appName='B'");
@@ -515,7 +515,7 @@ static void testApplicationDirectory(Fixture &f)
         Server::WebRESTFul::Security::ReceivedAuth authenticated;
         authenticated.hasVerifiedJWTAccessTokenCookie = true;
         APIReturn response;
-        require(endpoints->handleEndpoint(Method::GET, "searchApplications", request, {"APP_READ"}, false,
+        require(endpoints->handleEndpoint(Method::_GET, "searchApplications", request, {"APP_READ"}, false,
                     authenticated, &response) == Endpoints::HandleResult::SUCCESS && !response.hasError(),
                 "Dispatch application directory GET query");
         return *response.responseJSON();
@@ -644,19 +644,19 @@ static void testApplicationBranding(Fixture &f)
     auto adminRequest = request;
     adminRequest.explicitInputJSON = &input;
     APIReturn adminResponse;
-    require(adminEndpoints->handleEndpoint(Method::PATCH, "updateApplicationBranding", adminRequest, {"APP_MODIFY"}, false, {}, &adminResponse)
+    require(adminEndpoints->handleEndpoint(Method::_PATCH, "updateApplicationBranding", adminRequest, {"APP_MODIFY"}, false, {}, &adminResponse)
                 == Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Anonymous admin image write accepted");
     Server::WebRESTFul::Security::ReceivedAuth authenticated;
     authenticated.hasVerifiedJWTAccessTokenCookie = true;
-    require(adminEndpoints->handleEndpoint(Method::PATCH, "updateApplicationBranding", adminRequest, {}, false, authenticated, &adminResponse)
+    require(adminEndpoints->handleEndpoint(Method::_PATCH, "updateApplicationBranding", adminRequest, {}, false, authenticated, &adminResponse)
                 == Endpoints::HandleResult::INVALID_SCOPE, "Image write accepted without APP_MODIFY");
-    require(adminEndpoints->handleEndpoint(Method::PATCH, "updateApplicationBranding", adminRequest, {"APP_MODIFY"}, false, authenticated, &adminResponse)
+    require(adminEndpoints->handleEndpoint(Method::_PATCH, "updateApplicationBranding", adminRequest, {"APP_MODIFY"}, false, authenticated, &adminResponse)
                 == Endpoints::HandleResult::SUCCESS && !adminResponse.hasError(), "Manual upload failed");
     auto info = ApplicationEndpoints::getApplicationInfo(nullptr, request, f.client);
     require(DataFormat::JSON::MEMBER_OR_NULL(*info.responseJSON(), "branding").as_object().at("logo").as_string() == png, "Editor cannot retrieve uploaded logo");
     auto publicRequest = request;
     APIReturn publicData;
-    require(f.endpoints->handleEndpoint(Method::GET, "getApplicationLoginPublicData", publicRequest, {}, false, {}, &publicData) == Endpoints::HandleResult::SUCCESS, "Dispatch public branding");
+    require(f.endpoints->handleEndpoint(Method::_GET, "getApplicationLoginPublicData", publicRequest, {}, false, {}, &publicData) == Endpoints::HandleResult::SUCCESS, "Dispatch public branding");
     const auto &publicApp = publicData.responseJSON()->as_object().at("app").as_object();
     require(publicApp.at("branding").as_object().at("logo").as_string() == png, "Login lost logo");
     require(!publicApp.contains("applicationAttributes") && !publicApp.contains("apiKey"), "Branding exposed private settings");
@@ -779,7 +779,7 @@ static void testDefaultIAMIcons(Fixture &f)
 /** @brief Preserve the browser's JSON login query and remaining session lifetime. */
 static void testPortalInitialization(Fixture &f)
 {
-    auto login = f.call(Method::GET, "getApplicationLoginPublicData", boost::json::object{{"app", "A"}});
+    auto login = f.call(Method::_GET, "getApplicationLoginPublicData", boost::json::object{{"app", "A"}});
     require(!login.hasError(), "Domain login settings failed");
     const auto &settings = login.responseJSON()->as_object();
     require(settings.at("mode").as_string() == "DOMAIN" && settings.at("app").as_object().at("name").as_string() == "A",
@@ -922,7 +922,7 @@ static void testAdminDashboard(Fixture &f)
     request.explicitInputJSON = &input;
     APIReturn response;
     const std::set<std::string> scopes{"ACCOUNT_READ", "AUTH_READ", "APP_READ", "CONFIG_READ"};
-    require(endpoints->handleEndpoint(Method::GET, "getDashboard", request, scopes, false, {}, &response)
+    require(endpoints->handleEndpoint(Method::_GET, "getDashboard", request, scopes, false, {}, &response)
                 == Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Dashboard allowed anonymous access");
     Server::WebRESTFul::Security::ReceivedAuth authenticated;
     authenticated.hasVerifiedJWTAccessTokenCookie = true;
@@ -930,10 +930,10 @@ static void testAdminDashboard(Fixture &f)
     {
         auto incomplete = scopes;
         incomplete.erase(scope);
-        require(endpoints->handleEndpoint(Method::GET, "getDashboard", request, incomplete, false, authenticated, &response)
+        require(endpoints->handleEndpoint(Method::_GET, "getDashboard", request, incomplete, false, authenticated, &response)
                     == Endpoints::HandleResult::INVALID_SCOPE, "Dashboard omitted required read scope: " + scope);
     }
-    require(endpoints->handleEndpoint(Method::GET, "getDashboard", request, scopes, false, authenticated, &response)
+    require(endpoints->handleEndpoint(Method::_GET, "getDashboard", request, scopes, false, authenticated, &response)
                 == Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized dashboard read failed");
     // A storage failure must be surfaced, never replaced by a healthy empty response.
     f.exec("ALTER TABLE iam.accountCredentials RENAME TO dashboard_hidden_credentials");
@@ -958,9 +958,9 @@ static void testResourceHistory(Fixture &f)
     APIReturn response;
     Server::WebRESTFul::Security::ReceivedAuth authenticated;
     authenticated.hasVerifiedJWTAccessTokenCookie = true;
-    require(endpoints->handleEndpoint(Method::GET, "getResourceHistory", request, {"CONFIG_READ"}, false, {}, &response)
+    require(endpoints->handleEndpoint(Method::_GET, "getResourceHistory", request, {"CONFIG_READ"}, false, {}, &response)
                 == Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Resource history allowed anonymous access");
-    require(endpoints->handleEndpoint(Method::GET, "getResourceHistory", request, {"ACCOUNT_READ", "AUTH_READ", "APP_READ"}, false, authenticated, &response)
+    require(endpoints->handleEndpoint(Method::_GET, "getResourceHistory", request, {"ACCOUNT_READ", "AUTH_READ", "APP_READ"}, false, authenticated, &response)
                 == Endpoints::HandleResult::INVALID_SCOPE, "Resource history allowed access without CONFIG_READ");
     require(MonitoringEndpoints::getResourceHistory(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_503_SERVICE_UNAVAILABLE,
             "An uninitialized resource sensor was presented as available");
@@ -976,7 +976,7 @@ static void testResourceHistory(Fixture &f)
     for (const auto resolution : {"3s", "1m", "60m"})
     {
         input = boost::json::object{{"resolution", resolution}};
-        require(endpoints->handleEndpoint(Method::GET, "getResourceHistory", request, {"CONFIG_READ"}, false, authenticated, &response)
+        require(endpoints->handleEndpoint(Method::_GET, "getResourceHistory", request, {"CONFIG_READ"}, false, authenticated, &response)
                     == Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized resource history failed");
         const auto &history = response.responseJSON()->as_object();
         require(history.at("resolution").as_string() == resolution && history.at("capacity").as_uint64() == 2,
@@ -1098,16 +1098,16 @@ static void testAdminLogs(Fixture &f)
             scopes.insert("CONFIG_READ");
         }
         input = boost::json::object{};
-        require(endpoints->handleEndpoint(Method::GET, endpoint, request, scopes, false, {}, &response) ==
+        require(endpoints->handleEndpoint(Method::_GET, endpoint, request, scopes, false, {}, &response) ==
                     Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Log endpoint allowed anonymous access");
         for (const auto &scope : scopes)
         {
             auto incomplete = scopes;
             incomplete.erase(scope);
-            require(endpoints->handleEndpoint(Method::GET, endpoint, request, incomplete, false, authenticated, &response) ==
+            require(endpoints->handleEndpoint(Method::_GET, endpoint, request, incomplete, false, authenticated, &response) ==
                         Endpoints::HandleResult::INVALID_SCOPE, "Log endpoint omitted a required read scope");
         }
-        require(endpoints->handleEndpoint(Method::GET, endpoint, request, scopes, false, authenticated, &response) ==
+        require(endpoints->handleEndpoint(Method::_GET, endpoint, request, scopes, false, authenticated, &response) ==
                     Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized log read failed");
         for (const boost::json::value invalid : {boost::json::value(nullptr), boost::json::value(boost::json::object{{"length", 101}}),
              boost::json::value(boost::json::object{{"length", -1}}), boost::json::value(boost::json::object{{"start", 1.5}}),
@@ -1116,7 +1116,7 @@ static void testAdminLogs(Fixture &f)
              boost::json::value(boost::json::object{{"from", 2}, {"to", 1}}), boost::json::value(boost::json::object{{"category", "bogus"}})})
         {
             input = invalid;
-            require(endpoints->handleEndpoint(Method::GET, endpoint, request, scopes, false, authenticated, &response) ==
+            require(endpoints->handleEndpoint(Method::_GET, endpoint, request, scopes, false, authenticated, &response) ==
                         Endpoints::HandleResult::SUCCESS && response.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
                     "Log endpoint accepted malformed filters");
         }
@@ -1241,16 +1241,16 @@ static void testAccountImages(Fixture &f)
         boost::json::value input = boost::json::object{{"accountUUID", "other-user"}};
         request.explicitInputJSON = &input;
         APIReturn response;
-        require(endpoints->handleEndpoint(Method::GET, "getProfileImage", request, {}, false, {}, &response) ==
+        require(endpoints->handleEndpoint(Method::_GET, "getProfileImage", request, {}, false, {}, &response) ==
             Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Photo endpoint allowed anonymous access");
         Server::WebRESTFul::Security::ReceivedAuth authenticated;
         authenticated.hasVerifiedJWTAccessTokenCookie = true;
-        require(endpoints->handleEndpoint(Method::GET, "getProfileImage", request, {}, false, authenticated, &response) ==
+        require(endpoints->handleEndpoint(Method::_GET, "getProfileImage", request, {}, false, authenticated, &response) ==
             Endpoints::HandleResult::SUCCESS && DataFormat::JSON::ASSTRING(*response.responseJSON(), "image", "") == *stored,
             "Photo endpoint did not use authenticated subject");
         require(response.httpExtraHeaders.at("Cache-Control") == "no-store", "Private photo response was cacheable");
         actor.setSubject("other-user");
-        require(endpoints->handleEndpoint(Method::GET, "getProfileImage", request, {}, false, authenticated, &response) ==
+        require(endpoints->handleEndpoint(Method::_GET, "getProfileImage", request, {}, false, authenticated, &response) ==
             Endpoints::HandleResult::SUCCESS && response.responseJSON()->as_object().at("image").is_null(), "Photo crossed account boundary");
     }
     require(update("").status == UpdateAccountDetailFieldValuesResult::Status::SUCCESS &&
@@ -1336,7 +1336,7 @@ static void testAccountFieldGroups(Fixture &f)
         Server::WebRESTFul::Security::ReceivedAuth authenticated;
         authenticated.hasVerifiedJWTAccessTokenCookie = true;
         APIReturn response;
-        require(editorEndpoints->handleEndpoint(Method::GET, "getAccountDetailFieldsValues", request, {"ACCOUNT_READ"}, false, authenticated, &response) ==
+        require(editorEndpoints->handleEndpoint(Method::_GET, "getAccountDetailFieldsValues", request, {"ACCOUNT_READ"}, false, authenticated, &response) ==
             Endpoints::HandleResult::SUCCESS && !response.hasError(), "Grouped editor read failed");
         std::vector<boost::json::value> rows;
         for (const auto &row : response.responseJSON()->as_array())
@@ -1409,11 +1409,11 @@ static void testAccountFieldGroups(Fixture &f)
     Server::WebRESTFul::Security::ReceivedAuth authenticated;
     authenticated.hasVerifiedJWTAccessTokenCookie = true;
     for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{
-        {Method::GET, "listAccountDetailFieldGroups"}, {Method::POST, "createAccountDetailFieldGroup"},
-        {Method::PATCH, "moveAccountDetailFieldGroup"}, {Method::PUT, "renameAccountDetailFieldGroup"},
-        {Method::DELETE, "removeAccountDetailFieldGroup"}})
+        {Method::_GET, "listAccountDetailFieldGroups"}, {Method::_POST, "createAccountDetailFieldGroup"},
+        {Method::_PATCH, "moveAccountDetailFieldGroup"}, {Method::_PUT, "renameAccountDetailFieldGroup"},
+        {Method::_DELETE, "removeAccountDetailFieldGroup"}})
     {
-        const std::set<std::string> scopes{method == Method::GET ? "CONFIG_READ" : "CONFIG_WRITE"};
+        const std::set<std::string> scopes{method == Method::_GET ? "CONFIG_READ" : "CONFIG_WRITE"};
         APIReturn response;
         require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, {}, &response) ==
             Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Anonymous field group access accepted");
@@ -1421,7 +1421,7 @@ static void testAccountFieldGroups(Fixture &f)
             Endpoints::HandleResult::INVALID_SCOPE, "Field group access without configuration scope accepted");
         require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, authenticated, &response) ==
             Endpoints::HandleResult::SUCCESS && !response.hasError(), "Authorized field group operation failed: " + endpoint);
-        if (method == Method::PUT)
+        if (method == Method::_PUT)
         {
             input.as_object()["groupName"] = "Renamed API group";
         }
@@ -1752,20 +1752,20 @@ static void testGlobalSettings(Fixture &f)
     int restarts = 0;
     Globals::globalSettings.setRestartHandler([&restarts] { ++restarts; });
     for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{
-        {Method::GET, "getGlobalSettings"}, {Method::PUT, "updateGlobalSettings"}, {Method::POST, "restartService"}})
+        {Method::_GET, "getGlobalSettings"}, {Method::_PUT, "updateGlobalSettings"}, {Method::_POST, "restartService"}})
     {
-        const std::set<std::string> scopes{method == Method::GET ? "CONFIG_READ" : "CONFIG_WRITE"};
+        const std::set<std::string> scopes{method == Method::_GET ? "CONFIG_READ" : "CONFIG_WRITE"};
         APIReturn response;
         require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, {}, &response) ==
             Endpoints::HandleResult::AUTHENTICATION_REQUIRED, "Anonymous global settings access accepted");
-        const std::set<std::string> wrongScope{method == Method::GET ? "CONFIG_WRITE" : "CONFIG_READ"};
+        const std::set<std::string> wrongScope{method == Method::_GET ? "CONFIG_WRITE" : "CONFIG_READ"};
         require(endpoints->handleEndpoint(method, endpoint, request, wrongScope, false, authenticated, &response) ==
             Endpoints::HandleResult::INVALID_SCOPE, "Global settings access with wrong scope accepted");
-        if (method == Method::PUT)
+        if (method == Method::_PUT)
         {
             update.as_object()["revision"] = Globals::globalSettings.snapshot().at("revision");
         }
-        if (method == Method::POST)
+        if (method == Method::_POST)
         {
             update = boost::json::object{{"confirm", false}};
             require(endpoints->handleEndpoint(method, endpoint, request, scopes, false, authenticated, &response) ==
@@ -1809,9 +1809,9 @@ static void testRegistration(Fixture &f)
 {
     const auto original = Globals::pConfig;
     Globals::pConfig.put("LoginPortal.Registration.AllowSelfRegistration", false);
-    require(f.call(Method::POST, "getRegistrationChallenge", {}).getHTTPResponseCode() == Status::Code::S_403_FORBIDDEN,
+    require(f.call(Method::_POST, "getRegistrationChallenge", {}).getHTTPResponseCode() == Status::Code::S_403_FORBIDDEN,
         "Disabled registration issued a challenge");
-    require(f.call(Method::POST, "registerAccount", {}).hasError(), "Disabled registration created an account");
+    require(f.call(Method::_POST, "registerAccount", {}).hasError(), "Disabled registration created an account");
     Globals::pConfig.put("LoginPortal.Registration.AllowSelfRegistration", true);
     Globals::pConfig.put("LoginPortal.Registration.AttemptDelaySeconds", 1);
     Globals::pConfig.put("LoginPortal.Registration.AutoConfirm", false);
@@ -1836,13 +1836,13 @@ static void testRegistration(Fixture &f)
     attributes.defaultRegistrationRole = "missing";
     require(!f.identity->applications->updateApplicationAttributes(f.client, "user-uuid", "A", attributes), "Nonexistent registration role accepted");
 
-    require(f.call(Method::GET, "getRegistrationData", {}).hasError(), "Registration schema leaked before verification");
-    require(f.call(Method::POST, "registerAccount", {}).hasError(), "Registration accepted no JWT");
-    auto challenge = f.call(Method::POST, "getRegistrationChallenge", {});
+    require(f.call(Method::_GET, "getRegistrationData", {}).hasError(), "Registration schema leaked before verification");
+    require(f.call(Method::_POST, "registerAccount", {}).hasError(), "Registration accepted no JWT");
+    auto challenge = f.call(Method::_POST, "getRegistrationChallenge", {});
     const std::string challengeId(DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "challengeId", ""));
     const std::string nonce(DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "nonce", ""));
     require(!challengeId.empty(), "Registration challenge not issued");
-    require(f.call(Method::POST, "solveRegistrationChallenge", boost::json::object{{"challengeId", challengeId}, {"solution", "invalid"}}).hasError(),
+    require(f.call(Method::_POST, "solveRegistrationChallenge", boost::json::object{{"challengeId", challengeId}, {"solution", "invalid"}}).hasError(),
         "Invalid proof of work accepted");
     const unsigned difficulty = DataFormat::JSON::ASUINT(*challenge.responseJSON(), "difficulty", 0);
     std::string solution;
@@ -1855,23 +1855,23 @@ static void testRegistration(Fixture &f)
         }
     }
     const boost::json::object proof{{"challengeId", challengeId}, {"solution", solution}};
-    require(f.call(Method::POST, "solveRegistrationChallenge", proof, "", "203.0.113.20").hasError(), "Challenge was not bound to its client address");
-    auto solved = f.call(Method::POST, "solveRegistrationChallenge", proof);
+    require(f.call(Method::_POST, "solveRegistrationChallenge", proof, "", "203.0.113.20").hasError(), "Challenge was not bound to its client address");
+    auto solved = f.call(Method::_POST, "solveRegistrationChallenge", proof);
     const std::string token(DataFormat::JSON::ASSTRING(*solved.responseJSON(), "registrationToken", ""));
-    require(!token.empty() && f.call(Method::POST, "solveRegistrationChallenge", proof).hasError(), "Challenge was not consumed exactly once");
+    require(!token.empty() && f.call(Method::_POST, "solveRegistrationChallenge", proof).hasError(), "Challenge was not consumed exactly once");
     JWT::Token grant;
     require(f.jwt->verify(token, &grant) && grant.getAudience() == "IAM_REGISTRATION" && grant.getSubject().empty() && !grant.isAdmin(),
         "Registration JWT is not restricted to registration");
-    require(f.call(Method::GET, "getRegistrationData", {}, token, "203.0.113.20").hasError(), "Registration JWT was not bound to its client address");
-    auto schema = f.call(Method::GET, "getRegistrationData", {}, token);
+    require(f.call(Method::_GET, "getRegistrationData", {}, token, "203.0.113.20").hasError(), "Registration JWT was not bound to its client address");
+    auto schema = f.call(Method::_GET, "getRegistrationData", {}, token);
     require(!schema.hasError() && schema.responseJSON()->at("slots").as_array().size() == 3, "Required factors were not combined across default applications");
     auto wrongPurpose = grant;
     wrongPurpose.setAudience("IAM_LOGINPORTAL");
-    require(f.call(Method::GET, "getRegistrationData", {}, f.jwt->signFromToken(wrongPurpose, false)).hasError(), "Wrong JWT purpose accepted");
+    require(f.call(Method::_GET, "getRegistrationData", {}, f.jwt->signFromToken(wrongPurpose, false)).hasError(), "Wrong JWT purpose accepted");
     auto expired = grant;
     expired.setExpirationTime(time(nullptr) - 1);
     const std::string expiredToken = f.jwt->signFromToken(expired, false);
-    for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{{Method::GET, "getRegistrationData"}, {Method::POST, "registerAccount"}})
+    for (const auto &[method, endpoint] : std::vector<std::pair<Method, std::string>>{{Method::_GET, "getRegistrationData"}, {Method::_POST, "registerAccount"}})
     {
         auto expiredResponse = f.call(method, endpoint, {}, expiredToken);
         require(expiredResponse.hasError() && DataFormat::JSON::ASSTRING(*expiredResponse.responseJSON(), "error", "") == "registration_token_expired" &&
@@ -1890,11 +1890,11 @@ static void testRegistration(Fixture &f)
         {"flags", boost::json::object{{"admin", true}, {"confirmed", true}}},
         {"applications", boost::json::array{boost::json::object{{"name", "B"}, {"isAppAdmin", true}}}}};
     // A complete attempt always waits; polling cannot reveal availability early.
-    auto response = f.call(Method::POST, "registerAccount", payload, token);
+    auto response = f.call(Method::_POST, "registerAccount", payload, token);
     require(DataFormat::JSON::ASBOOL(*response.responseJSON(), "pending", false), "Registration skipped the attempt delay");
-    require(DataFormat::JSON::ASBOOL(*f.call(Method::POST, "registerAccount", payload, token).responseJSON(), "pending", false), "Early poll bypassed the delay");
+    require(DataFormat::JSON::ASBOOL(*f.call(Method::_POST, "registerAccount", payload, token).responseJSON(), "pending", false), "Early poll bypassed the delay");
     std::this_thread::sleep_for(std::chrono::milliseconds(1050));
-    response = f.call(Method::POST, "registerAccount", payload, token);
+    response = f.call(Method::_POST, "registerAccount", payload, token);
     require(response.getHTTPResponseCode() == Status::Code::S_409_CONFLICT && response.responseJSON()->at("suggestions").as_object().at("USERNAME").is_string(),
         "Duplicate login did not return an alternative");
     const std::string suggested(response.responseJSON()->at("suggestions").at("USERNAME").as_string());
@@ -1902,10 +1902,10 @@ static void testRegistration(Fixture &f)
     payload.as_object().at("fieldValues").as_object()["USERNAME"] = suggested;
     payload.as_object().at("fieldValues").as_object()["EMAIL"] = "taken@example.test";
     const auto delayedAttempt = [&f, &payload, &token]() {
-        auto pending = f.call(Method::POST, "registerAccount", payload, token);
+        auto pending = f.call(Method::_POST, "registerAccount", payload, token);
         require(DataFormat::JSON::ASBOOL(*pending.responseJSON(), "pending", false), "Retry skipped its delay");
         std::this_thread::sleep_for(std::chrono::milliseconds(1050));
-        return f.call(Method::POST, "registerAccount", payload, token);
+        return f.call(Method::_POST, "registerAccount", payload, token);
     };
     response = delayedAttempt();
     require(response.getHTTPResponseCode() == Status::Code::S_409_CONFLICT && response.responseJSON()->at("suggestions").as_object().count("EMAIL"),
@@ -1929,7 +1929,7 @@ static void testRegistration(Fixture &f)
     const auto roles = f.identity->accounts->getAccountApplicationRoles("A", *account);
     require(roles.size() == 1 && roles.begin()->id == "MEMBER" && !f.identity->applications->isApplicationAdmin("A", *account), "Registration assigned incorrect privileges");
     require(f.identity->authController->listUsedAuthenticationSlotsOnAccount(*account) == std::set<uint32_t>{1, 2, 7}, "Registration lost required credentials");
-    require(f.call(Method::POST, "registerAccount", payload, token).hasError(), "Registration token was reused after success");
+    require(f.call(Method::_POST, "registerAccount", payload, token).hasError(), "Registration token was reused after success");
     auto pendingAccounts = f.identity->accounts->searchAccounts(boost::json::object{{"unconfirmedOnly", true}, {"length", 25}});
     require(pendingAccounts.at("data").as_array().size() == 1 && std::string(pendingAccounts.at("data").as_array().front().at("accountUUID").as_string()) == *account,
         "Unconfirmed queue included confirmed accounts");
@@ -1947,18 +1947,18 @@ static void testRegistration(Fixture &f)
     request.explicitInputJSON = &confirmation;
     Server::WebRESTFul::Security::ReceivedAuth authenticated;
     authenticated.hasVerifiedJWTAccessTokenCookie = true;
-    require(adminEndpoints->handleEndpoint(Method::POST, "confirmAccount", request, {"ACCOUNT_MODIFY"}, false, {}, &response) == Endpoints::HandleResult::AUTHENTICATION_REQUIRED,
+    require(adminEndpoints->handleEndpoint(Method::_POST, "confirmAccount", request, {"ACCOUNT_MODIFY"}, false, {}, &response) == Endpoints::HandleResult::AUTHENTICATION_REQUIRED,
         "Anonymous confirmation accepted");
-    require(adminEndpoints->handleEndpoint(Method::POST, "confirmAccount", request, {"ACCOUNT_READ"}, false, authenticated, &response) == Endpoints::HandleResult::INVALID_SCOPE,
+    require(adminEndpoints->handleEndpoint(Method::_POST, "confirmAccount", request, {"ACCOUNT_READ"}, false, authenticated, &response) == Endpoints::HandleResult::INVALID_SCOPE,
         "Read-only account scope confirmed an account");
-    require(adminEndpoints->handleEndpoint(Method::POST, "confirmAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) == Endpoints::HandleResult::SUCCESS && !response.hasError(),
+    require(adminEndpoints->handleEndpoint(Method::_POST, "confirmAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) == Endpoints::HandleResult::SUCCESS && !response.hasError(),
         "Administrator could not confirm the registered account");
     const auto approvedFlags = f.identity->accounts->getAccountFlags(*account);
     require(approvedFlags.confirmed && !approvedFlags.enabled && approvedFlags.blocked && !approvedFlags.admin,
         "Confirmation changed unrelated flags or was not saved");
     require(f.identity->accounts->searchAccounts(boost::json::object{{"unconfirmedOnly", true}, {"length", 25}}).at("data").as_array().empty(), "Confirmed account remained in pending queue");
 
-    challenge = f.call(Method::POST, "getRegistrationChallenge", {});
+    challenge = f.call(Method::_POST, "getRegistrationChallenge", {});
     const std::string secondNonce(DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "nonce", ""));
     for (uint64_t candidate = 0; ; ++candidate)
     {
@@ -1968,7 +1968,7 @@ static void testRegistration(Fixture &f)
             break;
         }
     }
-    solved = f.call(Method::POST, "solveRegistrationChallenge", boost::json::object{
+    solved = f.call(Method::_POST, "solveRegistrationChallenge", boost::json::object{
         {"challengeId", DataFormat::JSON::MEMBER_OR_NULL(*challenge.responseJSON(), "challengeId")}, {"solution", solution}});
     const std::string secondToken(DataFormat::JSON::ASSTRING(*solved.responseJSON(), "registrationToken", ""));
     require(!secondToken.empty(), "Second registration grant missing");
@@ -1977,20 +1977,20 @@ static void testRegistration(Fixture &f)
     payload.as_object().at("fieldValues").as_object()["EMAIL"] = "automatic@example.test";
     payload.as_object().at("credentials").as_object().at("7").as_object()["code"] = Core::Helpers::OTP::TOTP::generateTOTP(otpSecret);
     Globals::pConfig.put("LoginPortal.Registration.AttemptDelaySeconds", 10);
-    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    response = f.call(Method::_POST, "registerAccount", payload, secondToken);
     require(DataFormat::JSON::ASUINT(*response.responseJSON(), "retryAfterSeconds", 0) == 10, "Configured 10-second delay ignored");
     Globals::pConfig.put("LoginPortal.Registration.AttemptDelaySeconds", 1);
     payload.as_object().at("fieldValues").as_object().erase("EMAIL");
-    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    response = f.call(Method::_POST, "registerAccount", payload, secondToken);
     require(DataFormat::JSON::ASBOOL(*response.responseJSON(), "pending", false), "Changing fields bypassed the delay");
     std::this_thread::sleep_for(std::chrono::milliseconds(1050));
-    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    response = f.call(Method::_POST, "registerAccount", payload, secondToken);
     require(DataFormat::JSON::ASSTRING(*response.responseJSON(), "error", "") == "required_field", "Missing required field accepted");
     payload.as_object().at("fieldValues").as_object()["EMAIL"] = "automatic@example.test";
-    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    response = f.call(Method::_POST, "registerAccount", payload, secondToken);
     require(DataFormat::JSON::ASBOOL(*response.responseJSON(), "pending", false), "Automatic confirmation skipped attempt delay");
     std::this_thread::sleep_for(std::chrono::milliseconds(1050));
-    response = f.call(Method::POST, "registerAccount", payload, secondToken);
+    response = f.call(Method::_POST, "registerAccount", payload, secondToken);
     const auto automatic = f.identity->accounts->getAccountUUIDByAccountName("automatic-confirmation");
     require(!response.hasError() && automatic && f.identity->accounts->getAccountFlags(*automatic).confirmed, "Automatic confirmation ignored");
     for (const auto &[slot, password] : std::map<uint32_t, std::string>{{1, "Registration!9"}, {2, "AnotherSecret!9"}})
@@ -2000,9 +2000,9 @@ static void testRegistration(Fixture &f)
     }
     for (unsigned i = 0; i < 4; ++i)
     {
-        require(!f.call(Method::POST, "getRegistrationChallenge", {}).hasError(), "Challenge quota rejected an allowed request");
+        require(!f.call(Method::_POST, "getRegistrationChallenge", {}).hasError(), "Challenge quota rejected an allowed request");
     }
-    require(f.call(Method::POST, "getRegistrationChallenge", {}).getHTTPResponseCode() == Status::Code::S_429_TOO_MANY_REQUESTS,
+    require(f.call(Method::_POST, "getRegistrationChallenge", {}).getHTTPResponseCode() == Status::Code::S_429_TOO_MANY_REQUESTS,
         "Challenge quota could be bypassed by completing registrations");
 
     // A failed credential insert must roll back the whole new account, including unique identifiers.
@@ -2056,7 +2056,7 @@ static void testAdminAccountRequiredFields(Fixture &f)
     {
         input.as_object()["fieldValues"] = values;
         APIReturn response;
-        require(endpoints->handleEndpoint(Method::POST, "createAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) ==
+        require(endpoints->handleEndpoint(Method::_POST, "createAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) ==
             Endpoints::HandleResult::SUCCESS, "Dispatch admin account creation");
         require(response.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST &&
             DataFormat::JSON::ASSTRING(*response.responseJSON(), "error", "") == "required_field", "Incomplete admin account accepted");
@@ -2069,7 +2069,7 @@ static void testAdminAccountRequiredFields(Fixture &f)
         boost::json::object{{"name", "ADMIN_REQUIRED_TEXT"}, {"value", "Required profile detail"}},
         boost::json::object{{"name", "ADMIN_REQUIRED_CHECK"}, {"value", "false"}}};
     APIReturn response;
-    require(endpoints->handleEndpoint(Method::POST, "createAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) ==
+    require(endpoints->handleEndpoint(Method::_POST, "createAccount", request, {"ACCOUNT_MODIFY"}, false, authenticated, &response) ==
         Endpoints::HandleResult::SUCCESS && !response.hasError(), "Complete admin account rejected: " + boost::json::serialize(*response.responseJSON()));
     const auto account = accounts->getAccountUUIDByAccountName("admin-created-required-test");
     require(account && accounts->listAccounts().size() == before + 1, "Complete admin account was not created");

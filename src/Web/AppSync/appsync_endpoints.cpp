@@ -32,12 +32,12 @@ void AppSync_Endpoints::addAPIEndpoints(const std::shared_ptr<Endpoints> &endpoi
     using SecurityRequirements = Mantids30::Server::WebRESTFul::Security::Requirements;
 
     // Web API Endpoints:
-    endpoints->addEndpoint(HTTP::Method::POST, "getApplicationAccountsList", SecurityRequirements::NONE, {}, nullptr, &getApplicationAccountsList);
-    endpoints->addEndpoint(HTTP::Method::POST, "getApplicationJWTConfig", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTConfig);
-    endpoints->addEndpoint(HTTP::Method::POST, "getApplicationJWTValidationKey", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTValidationKey);
-    endpoints->addEndpoint(HTTP::Method::POST, "updateAccessControlContext", SecurityRequirements::NONE, {}, nullptr, &updateAccessControlContext);
-    endpoints->addEndpoint(HTTP::Method::POST, "updateApplicationBranding", SecurityRequirements::NONE, {}, nullptr, &updateApplicationBranding);
-    //    endpoints->addEndpoint(HTTP::Method::POST, "getApplicationJWTSigningKey", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTSigningKey);
+    endpoints->addEndpoint(HTTP::Method::_POST, "getApplicationAccountsList", SecurityRequirements::NONE, {}, nullptr, &getApplicationAccountsList);
+    endpoints->addEndpoint(HTTP::Method::_POST, "getApplicationJWTConfig", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTConfig);
+    endpoints->addEndpoint(HTTP::Method::_POST, "getApplicationJWTValidationKey", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTValidationKey);
+    endpoints->addEndpoint(HTTP::Method::_POST, "updateAccessControlContext", SecurityRequirements::NONE, {}, nullptr, &updateAccessControlContext);
+    endpoints->addEndpoint(HTTP::Method::_POST, "updateApplicationBranding", SecurityRequirements::NONE, {}, nullptr, &updateApplicationBranding);
+    //    endpoints->addEndpoint(HTTP::Method::_POST, "getApplicationJWTSigningKey", SecurityRequirements::NONE, {}, nullptr, &getApplicationJWTSigningKey);
 }
 
 void AppSync_Endpoints::updateAppScopes(const std::string &appName, const std::string &ipAddress, const boost::json::array &proposedScopes)

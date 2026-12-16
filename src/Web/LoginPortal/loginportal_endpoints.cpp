@@ -22,24 +22,24 @@ void LoginPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpo
 
     // Web triggered events:
     // TODO: cuando requiere JWT_COOKIE_AUTH implica que necesita validar que la aplicación sea la correcta (configurada)
-    endpoints->addEndpoint(HTTP::Method::POST, "preAuthorize", SecurityRequirements::NONE, {}, nullptr, &preAuthorize);
+    endpoints->addEndpoint(HTTP::Method::_POST, "preAuthorize", SecurityRequirements::NONE, {}, nullptr, &preAuthorize);
 
-    endpoints->addEndpoint(HTTP::Method::POST, "authorize", SecurityRequirements::NONE, {}, nullptr, &authorize);
+    endpoints->addEndpoint(HTTP::Method::_POST, "authorize", SecurityRequirements::NONE, {}, nullptr, &authorize);
 
     // Embedded direct token endpoint (all credentials in one request, no LPToken)
-    endpoints->addEndpoint(HTTP::Method::POST, "embedToken", SecurityRequirements::NONE, {}, nullptr, &embedToken);
+    endpoints->addEndpoint(HTTP::Method::_POST, "embedToken", SecurityRequirements::NONE, {}, nullptr, &embedToken);
 
     // Transform the current authentication to the app authentication...
-    endpoints->addEndpoint(HTTP::Method::POST, "token", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &token);
+    endpoints->addEndpoint(HTTP::Method::_POST, "token", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &token);
 
     // Logout only clear the cookie... it just does need a CSRF control method...
-    endpoints->addEndpoint(HTTP::Method::POST, "logout", SecurityRequirements::NONE, {}, nullptr, &logout);
+    endpoints->addEndpoint(HTTP::Method::_POST, "logout", SecurityRequirements::NONE, {}, nullptr, &logout);
 
     // Account registration:
-    endpoints->addEndpoint(HTTP::Method::POST, "getRegistrationChallenge", SecurityRequirements::NONE, {}, nullptr, &getRegistrationChallenge);
-    endpoints->addEndpoint(HTTP::Method::POST, "solveRegistrationChallenge", SecurityRequirements::NONE, {}, nullptr, &solveRegistrationChallenge);
-    endpoints->addEndpoint(HTTP::Method::GET, "getRegistrationData", SecurityRequirements::NONE, {}, nullptr, &getRegistrationData);
-    endpoints->addEndpoint(HTTP::Method::POST, "registerAccount", SecurityRequirements::NONE, {}, nullptr, &registerAccount);
+    endpoints->addEndpoint(HTTP::Method::_POST, "getRegistrationChallenge", SecurityRequirements::NONE, {}, nullptr, &getRegistrationChallenge);
+    endpoints->addEndpoint(HTTP::Method::_POST, "solveRegistrationChallenge", SecurityRequirements::NONE, {}, nullptr, &solveRegistrationChallenge);
+    endpoints->addEndpoint(HTTP::Method::_GET, "getRegistrationData", SecurityRequirements::NONE, {}, nullptr, &getRegistrationData);
+    endpoints->addEndpoint(HTTP::Method::_POST, "registerAccount", SecurityRequirements::NONE, {}, nullptr, &registerAccount);
 
     // When requested by an external webste, no CSRF challenge could be sent by an external website... So your access token will be used to authenticate the refreshal...
     // In this premise, the refresher cookie is not know by your website (so if your website leaks the data),
@@ -50,12 +50,12 @@ void LoginPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpo
     //   and... what you can do is: to validate the origin/referer.
 
     // Post-authenticated API:
-    //endpoints->addEndpoint(HTTP::Method::POST, "retokenize", nullptr, SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &retokenize);
-    endpoints->addEndpoint(HTTP::Method::PUT, "changeCredential", SecurityRequirements::NONE, {}, nullptr, &changeCredential);
-    endpoints->addEndpoint(HTTP::Method::GET, "getApplicationLoginPublicData", SecurityRequirements::NONE, {}, nullptr, &getApplicationLoginPublicData);
+    //endpoints->addEndpoint(HTTP::Method::_POST, "retokenize", nullptr, SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &retokenize);
+    endpoints->addEndpoint(HTTP::Method::_PUT, "changeCredential", SecurityRequirements::NONE, {}, nullptr, &changeCredential);
+    endpoints->addEndpoint(HTTP::Method::_GET, "getApplicationLoginPublicData", SecurityRequirements::NONE, {}, nullptr, &getApplicationLoginPublicData);
 
     // Temporal tokens are also given trough an intermediate window...
-    //endpoints->addEndpoint(HTTP::Method::POST, "tempMFAToken", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr,&tempMFAToken);
+    //endpoints->addEndpoint(HTTP::Method::_POST, "tempMFAToken", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr,&tempMFAToken);
 }
 
 /** @brief Return public login settings for the proxy application or requested application ID. */
