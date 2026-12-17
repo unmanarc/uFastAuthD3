@@ -490,6 +490,8 @@ function pinPermutation(cryptoSource = globalThis.crypto) {
 function mountPINPad(container, options, submit) {
     let pin = '';
     let expired = false;
+    let destroyed = false;
+    const deadline = Date.now() + (options.lifetimeMs || 60000);
     container.replaceChildren();
     container.classList.add('pin-pad');
     const title = document.createElement('h2');
@@ -531,8 +533,17 @@ function mountPINPad(container, options, submit) {
         pin = '';
         render();
     }
+    /** @brief Enforce elapsed time even when background-tab throttling delays the timer. */
+    function checkExpiration() {
+        if (!expired && Date.now() >= deadline) {
+            expire();
+        }
+    }
     /** @brief Handle both pointer and keyboard actions. */
     function action(value) {
+        if (destroyed) {
+            return;
+        }
         // Cancellation must remain available after the entry deadline.
         if (value === 'Cancel') {
             destroy();
@@ -541,6 +552,7 @@ function mountPINPad(container, options, submit) {
             }
             return;
         }
+        checkExpiration();
         if (expired) {
             return;
         }
@@ -557,7 +569,9 @@ function mountPINPad(container, options, submit) {
                 submit(valueToSubmit);
             }
         }
-        render();
+        if (!expired) {
+            render();
+        }
     }
     /** @brief Create a keyboard-accessible action with a stable semantic identifier. */
     function button(value, label, className) {
@@ -590,8 +604,14 @@ function mountPINPad(container, options, submit) {
             action(event.key);
         }
     };
-    const timer = setTimeout(() => {
+    /** @brief Discard expired input once and retain a cancellation action. */
+    function expire() {
+        if (expired) {
+            return;
+        }
         expired = true;
+        clearTimeout(timer);
+        window.removeEventListener('focus', checkExpiration);
         clear();
         container.replaceChildren();
         title.hidden = false;
@@ -605,9 +625,14 @@ function mountPINPad(container, options, submit) {
         if (options.onExpire) {
             options.onExpire();
         }
-    }, options.lifetimeMs || 60000);
+    }
+    const timer = setTimeout(expire, Math.max(1, deadline - Date.now()));
     /** @brief Remove sensitive state and handlers when leaving this challenge. */
     const destroy = () => {
+        if (destroyed) {
+            return;
+        }
+        destroyed = true;
         expired = true;
         clearTimeout(timer);
         clear();
@@ -615,11 +640,16 @@ function mountPINPad(container, options, submit) {
         container.classList.remove('pin-pad');
         container.replaceChildren();
         window.removeEventListener('pagehide', destroy);
+        window.removeEventListener('focus', checkExpiration);
     };
     window.addEventListener('pagehide', destroy, {once: true});
+    window.addEventListener('focus', checkExpiration);
     render();
-    grid.querySelector('button').focus();
-    return {clear, destroy};
+    checkExpiration();
+    if (!expired) {
+        grid.querySelector('button').focus();
+    }
+    return {clear, destroy, expire};
 }
 
 /** @brief PIN requirements consist only of ASCII digits and this slot's length range. */
@@ -632,6 +662,7 @@ function mountConfirmedPINPad(container, options, submit) {
     let firstPIN = '';
     let pad = null;
     let destroyed = false;
+    let expired = false;
     const deadline = Date.now() + (options.lifetimeMs || 60000);
     container.classList.add('pin-confirmation');
     const prompt = document.createElement('p');
@@ -641,6 +672,9 @@ function mountConfirmedPINPad(container, options, submit) {
     container.replaceChildren(prompt, entry);
     /** @brief Erase both entries and release handlers on close, cancel or completion. */
     function destroy() {
+        if (destroyed) {
+            return;
+        }
         destroyed = true;
         firstPIN = '';
         if (pad) {
@@ -653,7 +687,7 @@ function mountConfirmedPINPad(container, options, submit) {
     }
     /** @brief Start a fresh keypad while keeping a single expiry for both entries. */
     function showEntry(repeat, mismatch = false) {
-        if (destroyed) {
+        if (destroyed || expired) {
             return;
         }
         if (pad) {
@@ -671,14 +705,20 @@ function mountConfirmedPINPad(container, options, submit) {
                 }
             }, onExpire: () => {
                 firstPIN = '';
-                destroyed = true;
+                expired = true;
                 prompt.hidden = false;
                 prompt.textContent = 'PIN entry expired. Start again.';
-                window.removeEventListener('pagehide', destroy);
                 if (options.onExpire) {
                     options.onExpire();
                 }
             }}, pin => {
+                if (destroyed || expired) {
+                    return;
+                }
+                if (Date.now() >= deadline) {
+                    pad.expire();
+                    return;
+                }
                 if (!repeat) {
                     firstPIN = pin;
                     showEntry(true);
@@ -697,4 +737,15 @@ function mountConfirmedPINPad(container, options, submit) {
     window.addEventListener('pagehide', destroy, {once: true});
     showEntry(false);
     return {destroy, clear: () => { firstPIN = ''; showEntry(false); }};
+}
+
+/** @brief Reuse the signed current-credential proof for a scoped credential-management operation. */
+function requestCredentialChallenge(slotId, verification, operation, callbacks) {
+    return $.ajax({
+        url: '/api/v1/createChallengeToken',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({slotId, verification, details: {operation}}),
+        ...callbacks
+    });
 }
