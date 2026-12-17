@@ -184,6 +184,13 @@ function modalFixture() {
         return api;
     };
     jq.ajax = request => { requests.push(request); };
+    jq.each = (items, callback) => {
+        for (const [index, item] of items.entries()) {
+            if (callback(index, item) === false) {
+                break;
+            }
+        }
+    };
     const sandbox = vm.createContext({crypto, location: {protocol: 'https:'}});
     sandbox.$ = jq;
     sandbox.window = {location: sandbox.location, addEventListener() {}, removeEventListener() {}};
@@ -193,11 +200,12 @@ function modalFixture() {
     sandbox.resetModalAlerts = () => {};
     sandbox.showTextToastSuccess = () => {};
     sandbox.loadCredentials = () => {};
-    sandbox.credentialsList = [{slotId: 61, credential: {slotDetails: {
+    sandbox.ufad3_accountPublicData = {body: {displayName: 'Test account', logins: []}};
+    sandbox.credentialsList = [{slotId: 61, isActive: true, credential: {slotDetails: {
         description: 'PIN', passwordFunction: 6, pinMinLength: 4, pinMaxLength: 6, scrambledKeypad: true
     }}}];
     vm.runInContext(source, sandbox);
-    for (const name of ['activatepwd', 'changepwd', 'deletecredential']) {
+    for (const name of ['activatepwd', 'changepwd', 'changeotp', 'deletecredential', 'emergencylock']) {
         const markup = fs.readFileSync(__dirname + '/../var/www/ufastauthd3/portals/user/includes/modals/credentials/inc.modal.' + name + '.html', 'utf8');
         vm.runInContext(markup.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
     }
@@ -373,9 +381,10 @@ expiredLogin.sandbox.expiredToken = 'header.' + Buffer.from(JSON.stringify({exp:
 vm.runInContext('transientToken = expiredToken; showNextSlot()', expiredLogin.sandbox);
 const expiredHost = expiredLogin.state('#pinChallenge').node;
 const expiredSubmit = expiredHost.querySelector('[data-pin-action="Submit"]');
-expiredHost.querySelectorAll('button').find(button => button.textContent === '0').onclick();
 expiredLogin.expire();
-expiredSubmit.onclick();
+if (expiredSubmit) {
+    expiredSubmit.onclick();
+}
 assert.equal(expiredLogin.requests.length, 0, 'Expired login cannot submit a PIN');
 const restart = expiredHost.querySelector('[data-pin-action="Cancel"]');
 assert.equal(restart.textContent, 'Start again');
@@ -432,3 +441,282 @@ testRegistrationTransport().catch(error => {
     console.error(error);
     process.exitCode = 1;
 });
+
+const emergency = modalFixture();
+vm.runInContext('openEmergencyLockModal(0)', emergency.sandbox);
+assert(emergency.state('#emergencyCurrentFields').classes.has('d-none'));
+enterPadPIN(emergency.state('#emergencyCurrentPIN').node, '0007');
+assert.equal(JSON.parse(emergency.requests[0].data).details.operation, 'setDuressCredential');
+assert.equal(JSON.parse(emergency.requests[0].data).verification, '0007');
+assert.equal(emergency.requests.length, 1, 'Emergency setup starts with the normal credential');
+emergency.requests[0].success({});
+enterPadPIN(emergency.state('#emergencyNewPIN').node, '0082', true);
+assert.equal(emergency.requests.length, 1, 'Emergency PINs require confirmation');
+enterPadPIN(emergency.state('#emergencyNewPIN').node, '0082', true);
+assert.equal(emergency.requests[1].url, '/api/v1/setDuressCredential');
+assert.equal(emergency.requests[1].type, 'PUT');
+assert.deepEqual(JSON.parse(emergency.requests[1].data), {slotId: 61, secret: '0082'});
+emergency.requests[1].error({status: 401});
+assert(!emergency.state('#emergencyLockVerify').classes.has('d-none'), 'Expired proof requires current PIN verification again');
+emergency.jq('#modalEmergencyLock').modal('hide');
+emergency.requests[1].error({status: 400});
+assert.equal(emergency.state('#emergencyCurrentPIN').node.children.length, 0, 'Late API errors cannot reopen closed emergency setup');
+assert.equal(vm.runInContext('emergencyLockState', emergency.sandbox), null);
+
+const emergencyDenied = modalFixture();
+vm.runInContext('openEmergencyLockModal(0)', emergencyDenied.sandbox);
+enterPadPIN(emergencyDenied.state('#emergencyCurrentPIN').node, '9999');
+emergencyDenied.requests[0].error({});
+assert(emergencyDenied.state('#emergencyCurrentPIN').node.children.length > 0, 'Failed verification offers fresh PIN entry');
+assert.equal(emergencyDenied.state('#emergencyNewPIN').node.children.length, 0, 'Incorrect current PIN cannot configure emergency protection');
+emergencyDenied.jq('#modalEmergencyLock').modal('hide');
+
+const emergencyRemove = modalFixture();
+vm.runInContext('openEmergencyLockModal(0, true)', emergencyRemove.sandbox);
+enterPadPIN(emergencyRemove.state('#emergencyCurrentPIN').node, '0007');
+assert.equal(JSON.parse(emergencyRemove.requests[0].data).details.operation, 'removeDuressCredential');
+emergencyRemove.requests[0].success({});
+assert.equal(emergencyRemove.requests[1].url, '/api/v1/removeDuressCredential');
+assert.equal(emergencyRemove.requests[1].type, 'DELETE');
+assert.deepEqual(JSON.parse(emergencyRemove.requests[1].data), {slotId: 61}, 'Removal declares the intended slot even if another response overwrites its cookie');
+emergencyRemove.requests[1].success({});
+assert(!emergencyRemove.state('#modalEmergencyLock').classes.has('show'), 'Verified removal closes the dialog');
+
+const emergencyPassword = modalFixture();
+emergencyPassword.sandbox.credentialsList[0].credential.slotDetails.passwordFunction = 1;
+vm.runInContext('openEmergencyLockModal(0)', emergencyPassword.sandbox);
+emergencyPassword.state('#emergencyCurrentSecret').value = 'normal-password';
+vm.runInContext('verifyEmergencyLockCredential()', emergencyPassword.sandbox);
+assert.equal(emergencyPassword.state('#emergencyCurrentSecret').value, '', 'Verification clears the normal password input');
+emergencyPassword.requests[0].success({});
+emergencyPassword.state('#emergencyNewPassword').value = 'emergency-password';
+emergencyPassword.state('#emergencyConfirmPassword').value = 'different';
+vm.runInContext('submitEmergencyLock()', emergencyPassword.sandbox);
+assert.equal(emergencyPassword.requests.length, 1, 'Mismatched emergency passwords cannot be sent');
+emergencyPassword.state('#emergencyConfirmPassword').value = 'emergency-password';
+vm.runInContext('submitEmergencyLock()', emergencyPassword.sandbox);
+assert.equal(JSON.parse(emergencyPassword.requests[1].data).secret, 'emergency-password');
+assert.equal(emergencyPassword.state('#emergencyNewPassword').value, '', 'Submission clears the emergency password input');
+emergencyPassword.jq('#modalEmergencyLock').modal('hide');
+
+const emergencyOTP = modalFixture();
+emergencyOTP.sandbox.credentialsList[0].credential.slotDetails.passwordFunction = 5;
+emergencyOTP.sandbox.otplib = {
+    generateSecret: () => 'GEZDGNBVGY3TQOJQ',
+    generateURI: options => { assert.equal(options.label, 'Emergency Lock - PIN'); return 'otpauth:test'; }
+};
+emergencyOTP.sandbox.QRCode = {toCanvas: (canvas, uri, options, callback) => { callback(null); }};
+vm.runInContext('openEmergencyLockModal(0)', emergencyOTP.sandbox);
+assert.equal(emergencyOTP.state('#emergencyCurrentSecret').node.getAttribute('pattern'), '[0-9]{6}');
+emergencyOTP.state('#emergencyCurrentSecret').value = '123456';
+vm.runInContext('verifyEmergencyLockCredential()', emergencyOTP.sandbox);
+emergencyOTP.requests[0].success({});
+assert(!emergencyOTP.state('#emergencyOTPSetup').classes.has('d-none'), 'TOTP slots provision a second authenticator');
+emergencyOTP.state('#emergencyOTPCode').value = '654321';
+vm.runInContext('submitEmergencyLock()', emergencyOTP.sandbox);
+assert.deepEqual(JSON.parse(emergencyOTP.requests[1].data), {slotId: 61, secret: 'GEZDGNBVGY3TQOJQ', code: '654321'});
+emergencyOTP.jq('#modalEmergencyLock').modal('hide');
+assert.equal(vm.runInContext('emergencyLockState', emergencyOTP.sandbox), null, 'Closing TOTP setup drops the new seed');
+
+const emergencyHTTP = modalFixture();
+emergencyHTTP.sandbox.location.protocol = 'http:';
+vm.runInContext('openEmergencyLockModal(0); verifyEmergencyLockCredential("0007"); submitEmergencyLock("0082")', emergencyHTTP.sandbox);
+assert.equal(emergencyHTTP.requests.length, 0, 'Emergency configuration never transmits secrets over HTTP');
+assert.equal(emergencyHTTP.state('#emergencyCurrentPIN').node.children.length, 0);
+assert.match(emergencyHTTP.state('#emergencyLockError').node.textContent, /HTTPS/);
+const inactiveEmergency = modalFixture();
+inactiveEmergency.sandbox.credentialsList[0].isActive = false;
+vm.runInContext('openEmergencyLockModal(0)', inactiveEmergency.sandbox);
+assert(!inactiveEmergency.state('#modalEmergencyLock').classes.has('show'), 'Empty slots cannot open emergency setup');
+console.log('Emergency Lock configuration tests passed');
+
+// Render the actual credential cards to check menu availability and existing deactivation rules.
+const menus = modalFixture();
+menus.sandbox.formatTimestamp = () => '-';
+const menuMarkup = [];
+const menuJQ = selector => {
+    if (selector === menus.sandbox.document) {
+        return {ready() {}};
+    }
+    const api = menus.jq(selector);
+    api.append = value => { menuMarkup.push(value); return api; };
+    return api;
+};
+menuJQ.each = (items, callback) => items.forEach((item, index) => callback(index, item));
+menus.sandbox.$ = menuJQ;
+const credentialPage = fs.readFileSync(__dirname + '/../var/www/ufastauthd3/portals/user/credentials.html', 'utf8');
+const pageScripts = [...credentialPage.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+vm.runInContext(pageScripts[pageScripts.length - 1][1], menus.sandbox);
+vm.runInContext('renderCredentials(credentialsList)', menus.sandbox);
+assert.match(menuMarkup[0], /Credential options/);
+assert.match(menuMarkup[0], /Configure Emergency Lock/);
+assert.match(menuMarkup[0], /Deactivate credential/);
+menuMarkup.length = 0;
+menus.sandbox.credentialsList[0].hasDuressCredential = true;
+menus.sandbox.credentialsList[0].slotId = 1;
+vm.runInContext('renderCredentials(credentialsList)', menus.sandbox);
+assert.match(menuMarkup[0], /Replace Emergency Lock/);
+assert.match(menuMarkup[0], /Remove Emergency Lock/);
+assert(!menuMarkup[0].includes('Deactivate credential'), 'Master credential keeps its existing deactivation restriction');
+menuMarkup.length = 0;
+menus.sandbox.credentialsList[0].isActive = false;
+vm.runInContext('renderCredentials(credentialsList)', menus.sandbox);
+assert(!menuMarkup[0].includes('Emergency Lock'), 'Inactive slots do not expose emergency configuration');
+console.log('Credential emergency menus tests passed');
+
+// A rejected normal replacement proof must return to current-credential verification.
+const stalePasswordProof = modalFixture();
+vm.runInContext('openChangePasswordModal(0)', stalePasswordProof.sandbox);
+enterPadPIN(stalePasswordProof.state('#changeCurrentPINEntry').node, '0007');
+stalePasswordProof.requests[0].success({});
+enterPadPIN(stalePasswordProof.state('#changePINEntry').node, '0082', true);
+enterPadPIN(stalePasswordProof.state('#changePINEntry').node, '0082', true);
+assert.equal(JSON.parse(stalePasswordProof.requests[1].data).slotId, 61, 'Normal PIN replacement declares its intended slot');
+stalePasswordProof.requests[1].error({status: 401});
+assert(!stalePasswordProof.state('#changePasswordStep1').classes.has('d-none'));
+assert(stalePasswordProof.state('#changePasswordStep2').classes.has('d-none'));
+assert(stalePasswordProof.state('#changeCurrentPINEntry').node.children.length > 0, 'Stale normal PIN proof starts fresh verification');
+assert.equal(stalePasswordProof.state('#changeCurrentPasswordStored').value, '');
+stalePasswordProof.jq('#modalChangePassword').modal('hide');
+
+const latePasswordProof = modalFixture();
+latePasswordProof.sandbox.credentialsList[0].credential.slotDetails.passwordFunction = 1;
+vm.runInContext('openChangePasswordModal(0)', latePasswordProof.sandbox);
+latePasswordProof.state('#changeCurrentPassword').value = 'secret';
+vm.runInContext('verifyCurrentPassword()', latePasswordProof.sandbox);
+latePasswordProof.jq('#modalChangePassword').modal('hide');
+latePasswordProof.requests[0].success({});
+assert(latePasswordProof.state('#changePasswordStep2').classes.has('d-none'), 'Late password verification cannot reopen a cancelled flow');
+
+const normalOTP = modalFixture();
+normalOTP.sandbox.credentialsList[0].credential.slotDetails.passwordFunction = 5;
+normalOTP.sandbox.otplib = {
+    generateSecret: () => 'GEZDGNBVGY3TQOJQ',
+    generateURI: () => 'otpauth:test',
+    verifySync: () => ({valid: true})
+};
+normalOTP.sandbox.QRCode = {toCanvas: (canvas, uri, options, callback) => { callback(null); }};
+vm.runInContext('openChangeOTPModal(0)', normalOTP.sandbox);
+normalOTP.state('#changeOtpCurrentVerification').value = '123456';
+vm.runInContext('submitChangeOtpStep1(); submitChangeOtpStep1()', normalOTP.sandbox);
+assert.equal(normalOTP.requests.length, 1, 'Do not send the same current OTP twice while verification is pending');
+normalOTP.requests[0].success({});
+normalOTP.requests[0].complete();
+normalOTP.state('#changeOtpVerificationCode').value = '654321';
+vm.runInContext('submitChangeOtpStep2(); submitChangeOtpStep2()', normalOTP.sandbox);
+assert.equal(normalOTP.requests.length, 2, 'Do not duplicate normal authenticator replacement');
+assert.equal(JSON.parse(normalOTP.requests[1].data).slotId, 61, 'Normal OTP replacement declares its intended slot');
+normalOTP.requests[1].error({status: 401});
+normalOTP.requests[1].complete();
+assert(!normalOTP.state('#changeOtpStep1').classes.has('d-none'), 'A stale OTP proof returns to current-credential verification');
+assert(normalOTP.state('#changeOtpStep2').classes.has('d-none'));
+assert.equal(vm.runInContext('changeOtpGeneratedSecret', normalOTP.sandbox), '', 'Reverification discards the pending authenticator seed');
+normalOTP.state('#changeOtpCurrentVerification').value = '123456';
+vm.runInContext('submitChangeOtpStep1()', normalOTP.sandbox);
+normalOTP.jq('#modalChangeOTP').modal('hide');
+normalOTP.requests[2].success({});
+normalOTP.requests[2].complete();
+assert(normalOTP.state('#changeOtpStep2').classes.has('d-none'), 'Late OTP verification cannot reopen a cancelled flow');
+assert.equal(vm.runInContext('changeOtpGeneratedSecret', normalOTP.sandbox), '');
+console.log('Normal credential proof lifecycle tests passed');
+
+/** @brief Enter digits without relying on a browser's asynchronous event loop. */
+function typePIN(host, value) {
+    for (const digit of value) {
+        host.querySelectorAll('button').find(button => button.textContent === digit).onclick();
+    }
+}
+
+// Advance wall-clock time without running timers, as when a background tab resumes.
+const nativePINDate = vm.runInContext('Date', context);
+let pinNow = 1000;
+class PINTestDate extends nativePINDate {
+    static now() { return pinNow; }
+}
+context.Date = PINTestDate;
+submitted = undefined;
+vm.runInContext('pad = mountPINPad(container, {pinMinLength:4,pinMaxLength:6,lifetimeMs:1000}, submit)', context);
+typePIN(context.container, '0007');
+const delayedSubmit = context.container.querySelector('[data-pin-action="Submit"]');
+pinNow = 2000;
+delayedSubmit.onclick();
+assert.equal(submitted, undefined, 'An elapsed deadline rejects submission even when the timer has not run');
+assert.match(context.container.children[0].textContent, /expired/);
+assert.equal(context.container.querySelectorAll('button').length, 1, 'Only cancellation remains after elapsed-time expiry');
+context.container.querySelector('[data-pin-action="Cancel"]').onclick();
+
+pinNow = 3000;
+vm.runInContext('pad = mountConfirmedPINPad(container, {pinMinLength:4,pinMaxLength:6,lifetimeMs:1000}, submit)', context);
+enterPadPIN(context.container, '0007', true);
+typePIN(context.container.children[1], '0007');
+pinNow = 4000;
+context.container.querySelector('[data-pin-action="Submit"]').onclick();
+assert.equal(submitted, undefined, 'Delayed timers cannot extend a two-entry PIN confirmation');
+assert.match(context.container.children[0].textContent, /expired/);
+context.container.querySelector('[data-pin-action="Cancel"]').onclick();
+assert.equal(context.container.children.length, 0, 'Expired confirmation still disposes its entire wrapper');
+
+// The confirmation deadline can also elapse between the keypad action and its callback.
+pinNow = 5000;
+vm.runInContext('pad = mountConfirmedPINPad(container, {pinMinLength:4,pinMaxLength:6,lifetimeMs:1000}, submit)', context);
+enterPadPIN(context.container, '0007', true);
+typePIN(context.container.children[1], '0007');
+let pinClockReads = 0;
+PINTestDate.now = () => pinClockReads++ === 0 ? 5999 : 6000;
+context.container.querySelector('[data-pin-action="Submit"]').onclick();
+assert.equal(submitted, undefined, 'Confirmation rechecks the shared deadline before accepting a matching PIN');
+assert.match(context.container.children[0].textContent, /expired/);
+context.container.querySelector('[data-pin-action="Cancel"]').onclick();
+PINTestDate.now = () => pinNow;
+context.Date = nativePINDate;
+
+// Disposal is idempotent, and events queued for an old control cannot clear its successor.
+const oldCancellations = cancellations;
+vm.runInContext('var oldPad = mountPINPad(container, {pinMinLength:4,pinMaxLength:6,onCancel:cancel}, submit)', context);
+const oldCancel = context.container.querySelector('[data-pin-action="Cancel"]');
+vm.runInContext('oldPad.destroy(); pad = mountPINPad(container, {pinMinLength:4,pinMaxLength:6}, submit)', context);
+oldCancel.onclick();
+vm.runInContext('oldPad.destroy(); oldPad.expire()', context);
+assert.equal(cancellations, oldCancellations, 'Detached cancellation cannot invoke the previous challenge callback');
+assert(context.container.querySelector('.pin-pad__grid'), 'Repeated old cleanup leaves the current keypad intact');
+typePIN(context.container, '0007');
+context.container.querySelector('[data-pin-action="Submit"]').onclick();
+assert.equal(submitted, '0007', 'The successor keypad remains usable');
+vm.runInContext('pad.destroy()', context);
+
+submitted = undefined;
+vm.runInContext('oldPad = mountConfirmedPINPad(container, {pinMinLength:4,pinMaxLength:6}, submit)', context);
+enterPadPIN(context.container, '0007', true);
+vm.runInContext('oldPad.destroy(); pad = mountConfirmedPINPad(container, {pinMinLength:4,pinMaxLength:6}, submit); oldPad.destroy()', context);
+assert(context.container.querySelector('.pin-pad__grid'), 'Repeated old confirmation cleanup leaves its successor intact');
+enterPadPIN(context.container, '0082', true);
+enterPadPIN(context.container, '0082', true);
+assert.equal(submitted, '0082');
+
+// Returning to the window expires stale input before interaction, and page exit cleans expired confirmation too.
+const pinFocusListeners = new Set();
+const pinExitListeners = new Set();
+context.window = {
+    addEventListener(name, callback) {
+        (name === 'focus' ? pinFocusListeners : pinExitListeners).add(callback);
+    },
+    removeEventListener(name, callback) {
+        (name === 'focus' ? pinFocusListeners : pinExitListeners).delete(callback);
+    }
+};
+context.Date = PINTestDate;
+pinNow = 7000;
+vm.runInContext('pad = mountConfirmedPINPad(container, {pinMinLength:4,pinMaxLength:6,lifetimeMs:1000}, submit)', context);
+enterPadPIN(context.container, '0007', true);
+pinNow = 8000;
+for (const listener of [...pinFocusListeners]) {
+    listener();
+}
+assert.match(context.container.children[0].textContent, /expired/);
+for (const listener of [...pinExitListeners]) {
+    listener();
+}
+assert.equal(context.container.children.length, 0, 'Page exit removes the expired confirmation wrapper');
+assert.equal(pinFocusListeners.size + pinExitListeners.size, 0, 'Disposed confirmation releases all lifetime handlers');
+context.Date = nativePINDate;
+console.log('PIN delayed-timer and stale-control lifecycle tests passed');
