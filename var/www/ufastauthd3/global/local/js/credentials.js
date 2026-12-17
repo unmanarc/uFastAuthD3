@@ -9,7 +9,8 @@ var HashFunction = {
     FN_SHA512: 2,
     FN_SSHA256: 3,
     FN_SSHA512: 4,
-    FN_GAUTHTIME: 5
+    FN_GAUTHTIME: 5,
+    FN_PIN: 6
 };
 
 /**
@@ -23,6 +24,7 @@ function formatFunctionName(fn) {
         case 3: return 'SSHA-256';
         case 4: return 'SSHA-512';
         case 5: return 'Time-based OTP Token (TOTP)';
+        case 6: return 'PIN';
         default: return 'Unknown';
     }
 }
@@ -96,6 +98,11 @@ function computePasswordHash(password, passwordFunction, existingSalt = null) {
             result.hash = ssha.getHash('HEX').toUpperCase();
             break;
 
+        // PIN derivation requires the server secret and immutable UUID.
+        case HashFunction.FN_PIN:
+            if (window.location.protocol !== 'https:') {
+                return result;
+            }
         case HashFunction.FN_PLAIN:
             result.hash = password;
             result.ssalt = 'FFFFFFFF';
@@ -117,7 +124,7 @@ function computePasswordHash(password, passwordFunction, existingSalt = null) {
  * Check if the function is a password-type function (0-4)
  */
 function isFunctionPassword(fn) {
-    return fn >= 0 && fn <= 4;
+    return (fn >= 0 && fn <= 4) || fn === 6;
 }
 
 /**
@@ -457,4 +464,237 @@ function renderStrengthChecklist(result, containerId, buttonId, compactMode) {
     if (buttonId) {
         $('#' + buttonId).prop('disabled', !result.valid);
     }
+}
+
+/** @brief Sample a bounded integer without modulo bias. */
+function pinRandomBelow(bound, cryptoSource = globalThis.crypto) {
+    const limit = Math.floor(0x100000000 / bound) * bound;
+    const bytes = new Uint32Array(1);
+    do {
+        cryptoSource.getRandomValues(bytes);
+    } while (bytes[0] >= limit);
+    return bytes[0] % bound;
+}
+
+/** @brief Return a fresh unbiased Fisher-Yates digit permutation. */
+function pinPermutation(cryptoSource = globalThis.crypto) {
+    const digits = Array.from({length: 10}, (_, i) => String(i));
+    for (let i = 9; i > 0; --i) {
+        const j = pinRandomBelow(i + 1, cryptoSource);
+        [digits[i], digits[j]] = [digits[j], digits[i]];
+    }
+    return digits;
+}
+
+/** @brief Accessible PIN entry with memory-only input and explicit lifetime cleanup. */
+function mountPINPad(container, options, submit) {
+    let pin = '';
+    let expired = false;
+    container.replaceChildren();
+    container.classList.add('pin-pad');
+    const title = document.createElement('h2');
+    title.className = 'pin-pad__title';
+    title.textContent = options.title || 'Enter your PIN';
+    title.hidden = options.hideTitle === true;
+    const status = document.createElement('output');
+    status.className = 'pin-pad__status';
+    status.setAttribute('aria-live', 'polite');
+    const count = document.createElement('span');
+    count.className = 'pin-pad__count';
+    const grid = document.createElement('div');
+    grid.className = 'pin-pad__grid';
+    container.append(title, status, count, grid);
+    let submitButton;
+    let clearButton;
+    let backspaceButton;
+    /** @brief Update dot indicators without exposing the entered digits in the DOM. */
+    function render() {
+        status.replaceChildren();
+        status.setAttribute('aria-label', pin.length + ' digits entered');
+        const visibleDots = Math.min(12, Math.max(options.pinMinLength, pin.length));
+        for (let i = 0; i < visibleDots; ++i) {
+            const dot = document.createElement('span');
+            dot.className = 'pin-pad__dot' + (i < pin.length ? ' pin-pad__dot--filled' : '');
+            dot.setAttribute('aria-hidden', 'true');
+            status.append(dot);
+        }
+        count.hidden = pin.length <= 12;
+        count.textContent = pin.length > 12 ? pin.length + ' digits entered' : '';
+        if (submitButton) {
+            submitButton.disabled = expired || pin.length < options.pinMinLength;
+            clearButton.disabled = expired || pin.length === 0;
+            backspaceButton.disabled = expired || pin.length === 0;
+        }
+    }
+    /** @brief Erase input after submission, cancellation or timeout. */
+    function clear() {
+        pin = '';
+        render();
+    }
+    /** @brief Handle both pointer and keyboard actions. */
+    function action(value) {
+        // Cancellation must remain available after the entry deadline.
+        if (value === 'Cancel') {
+            destroy();
+            if (options.onCancel) {
+                options.onCancel();
+            }
+            return;
+        }
+        if (expired) {
+            return;
+        }
+        if (/^[0-9]$/.test(value) && pin.length < options.pinMaxLength) {
+            pin += value;
+        } else if (value === 'Backspace') {
+            pin = pin.slice(0, -1);
+        } else if (value === 'Clear' || value === 'Escape') {
+            clear();
+        } else if (value === 'Submit' || value === 'Enter') {
+            if (pin.length >= options.pinMinLength) {
+                const valueToSubmit = pin;
+                clear();
+                submit(valueToSubmit);
+            }
+        }
+        render();
+    }
+    /** @brief Create a keyboard-accessible action with a stable semantic identifier. */
+    function button(value, label, className) {
+        const control = document.createElement('button');
+        control.type = 'button';
+        control.className = className;
+        control.textContent = label;
+        control.setAttribute('data-pin-action', value);
+        control.setAttribute('aria-label', /^[0-9]$/.test(value) ? 'Digit ' + value : value);
+        control.onclick = () => action(value);
+        return control;
+    }
+    const digits = options.scrambledKeypad === false ? Array.from({length: 10}, (_, i) => String(i)) : pinPermutation();
+    for (const digit of digits.slice(0, 9)) {
+        grid.append(button(digit, digit, 'pin-pad__digit'));
+    }
+    clearButton = button('Clear', 'Clear', 'pin-pad__clear');
+    backspaceButton = button('Backspace', '', 'pin-pad__delete');
+    backspaceButton.title = 'Backspace';
+    // Static SVG keeps the delete action independent of the portal icon font.
+    backspaceButton.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
+    grid.append(clearButton, button(digits[9], digits[9], 'pin-pad__digit'), backspaceButton);
+    submitButton = button('Submit', options.submitLabel || 'Authenticate', 'pin-pad__submit');
+    submitButton.setAttribute('aria-label', options.submitLabel || 'Authenticate');
+    container.append(submitButton, button('Cancel', 'Cancel', 'pin-pad__cancel'));
+    container.onkeydown = event => {
+        // Native Enter/Space activates focused buttons. Physical digit keys enter their digit.
+        if (/^[0-9]$/.test(event.key) || ['Backspace', 'Escape'].includes(event.key)) {
+            event.preventDefault();
+            action(event.key);
+        }
+    };
+    const timer = setTimeout(() => {
+        expired = true;
+        clear();
+        container.replaceChildren();
+        title.hidden = false;
+        title.textContent = 'PIN entry expired';
+        status.className = 'pin-pad__message';
+        status.textContent = 'Start again to continue.';
+        status.setAttribute('aria-label', 'PIN entry expired. Start again to continue.');
+        const cancel = button('Cancel', options.expiredCancelLabel || 'Cancel', 'pin-pad__cancel');
+        cancel.setAttribute('aria-label', cancel.textContent);
+        container.append(title, status, cancel);
+        if (options.onExpire) {
+            options.onExpire();
+        }
+    }, options.lifetimeMs || 60000);
+    /** @brief Remove sensitive state and handlers when leaving this challenge. */
+    const destroy = () => {
+        expired = true;
+        clearTimeout(timer);
+        clear();
+        container.onkeydown = null;
+        container.classList.remove('pin-pad');
+        container.replaceChildren();
+        window.removeEventListener('pagehide', destroy);
+    };
+    window.addEventListener('pagehide', destroy, {once: true});
+    render();
+    grid.querySelector('button').focus();
+    return {clear, destroy};
+}
+
+/** @brief PIN requirements consist only of ASCII digits and this slot's length range. */
+function validatePINLength(pin, details) {
+    return /^[0-9]+$/.test(pin) && pin.length >= details.pinMinLength && pin.length <= details.pinMaxLength;
+}
+
+/** @brief Collect and repeat a new PIN in memory before allowing a credential write. */
+function mountConfirmedPINPad(container, options, submit) {
+    let firstPIN = '';
+    let pad = null;
+    let destroyed = false;
+    const deadline = Date.now() + (options.lifetimeMs || 60000);
+    container.classList.add('pin-confirmation');
+    const prompt = document.createElement('p');
+    prompt.className = 'pin-confirmation__prompt';
+    prompt.setAttribute('aria-live', 'polite');
+    const entry = document.createElement('div');
+    container.replaceChildren(prompt, entry);
+    /** @brief Erase both entries and release handlers on close, cancel or completion. */
+    function destroy() {
+        destroyed = true;
+        firstPIN = '';
+        if (pad) {
+            pad.destroy();
+            pad = null;
+        }
+        container.classList.remove('pin-confirmation');
+        container.replaceChildren();
+        window.removeEventListener('pagehide', destroy);
+    }
+    /** @brief Start a fresh keypad while keeping a single expiry for both entries. */
+    function showEntry(repeat, mismatch = false) {
+        if (destroyed) {
+            return;
+        }
+        if (pad) {
+            pad.destroy();
+        }
+        prompt.hidden = !mismatch;
+        prompt.textContent = repeat ? 'Repeat your new PIN' :
+            (mismatch ? 'PINs do not match. Enter a new PIN.' : 'Enter a new PIN');
+        pad = mountPINPad(entry, {...options, title: repeat ? 'Repeat your PIN' : 'Enter a new PIN',
+            submitLabel: repeat ? (options.confirmLabel || 'Confirm PIN') : 'Continue', lifetimeMs: Math.max(1, deadline - Date.now()),
+            onCancel: () => {
+                destroy();
+                if (options.onCancel) {
+                    options.onCancel();
+                }
+            }, onExpire: () => {
+                firstPIN = '';
+                destroyed = true;
+                prompt.hidden = false;
+                prompt.textContent = 'PIN entry expired. Start again.';
+                window.removeEventListener('pagehide', destroy);
+                if (options.onExpire) {
+                    options.onExpire();
+                }
+            }}, pin => {
+                if (!repeat) {
+                    firstPIN = pin;
+                    showEntry(true);
+                    return;
+                }
+                const matches = firstPIN === pin;
+                firstPIN = '';
+                if (!matches) {
+                    showEntry(false, true);
+                    return;
+                }
+                destroy();
+                submit(pin);
+            });
+    }
+    window.addEventListener('pagehide', destroy, {once: true});
+    showEntry(false);
+    return {destroy, clear: () => { firstPIN = ''; showEntry(false); }};
 }

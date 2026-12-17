@@ -1242,3 +1242,172 @@ div.dt-container .dt-info {
 .account-image-actions { display: grid; gap: .5rem; flex: 1; min-width: 180px; }
 .account-image-actions button { justify-self: start; }
 @media (max-width: 575.98px) { .profile-identity { flex-direction: column; text-align: center; } }
+
+/* Shared PIN entry fills 95% of its form and blends into the surrounding surface. */
+.pin-pad,
+.pin-confirmation {
+    box-sizing: border-box;
+    width: 95%;
+    max-width: none;
+    margin-inline: auto;
+}
+
+/* The confirmation wrapper controls sizing so its inner pad is not scaled twice. */
+.pin-confirmation .pin-pad {
+    width: 100%;
+    max-width: none;
+}
+
+.pin-pad {
+    --pin-pad-ink: #111;
+    padding: clamp(.7rem, 2.8vw, 1.05rem);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--pin-pad-ink);
+    text-align: center;
+}
+
+.pin-pad__title {
+    margin: .175rem 0 1.7rem;
+    font-size: clamp(.945rem, 2.8vw, 1.155rem);
+    font-weight: 650;
+    line-height: 1.25;
+}
+
+.pin-pad__status {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: clamp(.35rem, 2.1vw, .875rem);
+    min-height: .7rem;
+    margin-bottom: 1.625rem;
+}
+
+.pin-pad__dot {
+    width: clamp(.595rem, 2.45vw, .805rem);
+    height: clamp(.595rem, 2.45vw, .805rem);
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: #969696;
+    transition: background-color .12s ease;
+}
+
+.pin-pad__dot--filled {
+    background: currentColor;
+}
+
+.pin-pad__count {
+    display: block;
+    margin: -.35rem 0 .525rem;
+    color: var(--bs-secondary-color, #666);
+    font-size: .875rem;
+}
+
+.pin-pad__count[hidden] {
+    display: none;
+}
+
+.pin-pad__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .175rem .35rem;
+    margin-bottom: .875rem;
+}
+
+.pin-pad button {
+    font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.pin-pad__digit,
+.pin-pad__clear,
+.pin-pad__delete {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: clamp(2.75rem, 9.1vw, 3.5rem);
+    padding: .35rem;
+    border: 0;
+    border-radius: .7rem;
+    background: transparent;
+    color: inherit;
+}
+
+.pin-pad__digit {
+    font-size: 1.225rem;
+    font-weight: 600;
+}
+
+.pin-pad__clear {
+    background: var(--bs-tertiary-bg, #f4f4f4);
+    color: var(--bs-secondary-color, #666);
+    font-size: .8rem;
+}
+
+.pin-pad__delete svg {
+    width: 1.05rem;
+    height: 1.05rem;
+}
+
+.pin-pad__digit:hover,
+.pin-pad__delete:hover {
+    background: var(--bs-tertiary-bg, #f4f4f4);
+}
+
+.pin-pad button:focus-visible {
+    outline: 3px solid var(--bs-primary, #0d6efd);
+    outline-offset: 3px;
+}
+
+.pin-pad__submit {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: .525rem .7rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pin-pad-ink);
+    color: var(--bs-body-bg, #fff);
+    font-size: .875rem;
+    font-weight: 500;
+}
+
+.pin-pad button:disabled {
+    cursor: default;
+}
+
+.pin-pad__delete:disabled {
+    opacity: .6;
+}
+
+.pin-pad__cancel {
+    min-height: 2.75rem;
+    margin-top: .525rem;
+    padding: .35rem .7rem;
+    border: 0;
+    border-radius: .5rem;
+    background: transparent;
+    color: var(--bs-secondary-color, #666);
+    font-size: .8rem;
+}
+
+.pin-pad__message,
+.pin-confirmation__prompt {
+    margin: 0 0 .7rem;
+    color: var(--bs-secondary-color, #666);
+    text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pin-pad__dot {
+        transition: none;
+    }
+}
+
+[data-bs-theme="dark"] .pin-pad {
+    --pin-pad-ink: #f8f9fa;
+}

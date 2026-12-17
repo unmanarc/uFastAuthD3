@@ -134,6 +134,8 @@ if (UFASTAUTHD3_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     find_program(UFASTAUTHD3_NODE_EXECUTABLE node)
     if(UFASTAUTHD3_NODE_EXECUTABLE)
+        add_test(NAME pin_keypad COMMAND "${UFASTAUTHD3_NODE_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/pin_keypad.test.js")
         add_test(NAME auth_profile_image COMMAND "${UFASTAUTHD3_NODE_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/auth_profile_image.test.js")
     endif()
