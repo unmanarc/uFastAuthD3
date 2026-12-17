@@ -18,11 +18,15 @@ APIReturn LoginPortal_Endpoints::changeCredential(void *context, const RequestCo
     // INPUTS:
     uint32_t slotId = DataFormat::JSON::ASUINT(*request.inputJSON, "slotId", 0);
     Credential newCredential = Credential::createFromJSON( DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON,"newCredential") );
-    if (newCredential.hash.empty())
+    if (newCredential.hash.empty() && newCredential.pendingPIN.empty())
     {
         LOG_APP->log2(__func__, "", authClientDetails.ipAddress, Logs::LogLevel::WARNING,
                       "Credential change rejected for slot %u: new credential is missing or empty.", slotId);
         return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_request", "A new credential is required."};
+    }
+    if (!newCredential.pendingPIN.empty() && !request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN changes require HTTPS."};
     }
     newCredential.mustChange = false;
 

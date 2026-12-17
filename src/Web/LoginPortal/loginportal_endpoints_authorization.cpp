@@ -204,6 +204,12 @@ APIReturn LoginPortal_Endpoints::authorize(void *context, const RequestContext &
 
     std::map<uint32_t, AuthenticationSlotDetails> authSlots = identityManager->authController->listAllAuthenticationSlots();
 
+    const auto selectedSlot = authSlots.find(*authContext->currentSlotId);
+    if (selectedSlot != authSlots.end() && selectedSlot->second.passwordFunction == HashFunction::PIN &&
+        !request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN authentication requires HTTPS."};
+    }
     // TODO implement other authentication modes (Eg. CRAM)
     AuthenticationResult authRetCode = identityManager->authController->authenticateCredential(clientDetails,
                                                                                                authContext->accountUUID,

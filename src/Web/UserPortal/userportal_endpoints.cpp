@@ -84,6 +84,10 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::changeCredential(void *con
 
     Credential cred;
     cred.fromJSON(DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "credential"));
+    if (!cred.pendingPIN.empty() && !request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN changes require HTTPS."};
+    }
     cred.setExpirationTimeAutomatically();
 
     if (!Globals::getIdentityManager()->authController->changeAccountCredential(clientDetails, accountUUID, accountUUID, cred, slotId))
@@ -107,6 +111,12 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::createChallengeToken(void 
     }
 
     uint32_t slotId = DataFormat::JSON::ASUINT((*request.inputJSON), "slotId", 0);
+    const auto slots = Globals::getIdentityManager()->authController->listAllAuthenticationSlots();
+    const auto selected = slots.find(slotId);
+    if (selected != slots.end() && selected->second.passwordFunction == HashFunction::PIN && !request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN verification requires HTTPS."};
+    }
     std::string verification (DataFormat::JSON::ASSTRING((*request.inputJSON), "verification", ""));
     AuthenticationResult authResult = Globals::getIdentityManager()->authController->authenticateCredential(clientDetails, accountUUID, verification, slotId);
 
@@ -338,6 +348,12 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::activateCredential(void *c
     std::string hash (DataFormat::JSON::ASSTRING((*request.inputJSON), "hash", ""));
     std::string ssalt (DataFormat::JSON::ASSTRING((*request.inputJSON), "ssalt", ""));
 
+    const auto slots = Globals::getIdentityManager()->authController->listAllAuthenticationSlots();
+    const auto selected = slots.find(slotId);
+    if (selected != slots.end() && selected->second.passwordFunction == HashFunction::PIN && !request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN activation requires HTTPS."};
+    }
     // Check if credential already exists using the new function
     if (Globals::getIdentityManager()->authController->doesCredentialSlotExistOnAccount(accountUUID, slotId))
     {
@@ -392,6 +408,12 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::removeCredential(void *con
     }
 
     uint32_t slotId = DataFormat::JSON::ASUINT((*request.inputJSON), "slotId", 0);
+    const auto slots = Globals::getIdentityManager()->authController->listAllAuthenticationSlots();
+    const auto selected = slots.find(slotId);
+    if (selected != slots.end() && selected->second.passwordFunction == HashFunction::PIN && !request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN verification requires HTTPS."};
+    }
     std::string verification (DataFormat::JSON::ASSTRING((*request.inputJSON), "verification", ""));
 
     AuthenticationResult authResult = Globals::getIdentityManager()->authController->authenticateCredential(clientDetails, accountUUID, verification, slotId);

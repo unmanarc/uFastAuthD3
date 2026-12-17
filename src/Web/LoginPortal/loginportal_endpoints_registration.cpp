@@ -401,7 +401,11 @@ LoginPortal_Endpoints::APIReturn LoginPortal_Endpoints::registerAccount(void *, 
         if (details.isTextPasswordFunction())
         {
             secret = JSON::ASSTRING(input, "password", "");
-            if (!RegistrationPolicy::validPassword(secret, details.strengthJSONValidator, logins))
+            if (details.passwordFunction == HashFunction::PIN && (!request.clientRequest->networkClientInfo.isSecure || !PinCrypto::valid(secret, details.pinMinimumLength(), details.pinMaximumLength())))
+            {
+                return {Status::Code::S_400_BAD_REQUEST, "invalid_pin", "A valid PIN and HTTPS connection are required."};
+            }
+            if (details.passwordFunction != HashFunction::PIN && !RegistrationPolicy::validPassword(secret, details.strengthJSONValidator, logins))
             {
                 return {Status::Code::S_400_BAD_REQUEST, "weak_password", "Password does not meet the requirements for: " + details.description};
             }

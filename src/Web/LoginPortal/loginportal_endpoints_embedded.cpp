@@ -10,6 +10,7 @@
 #include "globals.h"
 
 #include <boost/json/value.hpp>
+#include <algorithm>
 #include <cinttypes>
 #include <cstdint>
 #include <map>
@@ -232,6 +233,15 @@ APIReturn LoginPortal_Endpoints::embedToken(void *context, const Mantids30::Serv
         return {HTTP::Status::Code::S_400_BAD_REQUEST,
                 "AUTH_ERR_" + std::to_string(static_cast<uint16_t>(AuthenticationResult::AUTH_SCHEME_EMPTY)),
                 authResultToString(AuthenticationResult::AUTH_SCHEME_EMPTY)};
+    }
+
+    // Reject insecure PIN schemes before verifying any factor or consuming an OTP.
+    if (!request.clientRequest->networkClientInfo.isSecure &&
+        std::any_of(requiredSlots.begin(), requiredSlots.end(), [](const AuthenticationSchemeUsedSlot &slot) {
+            return slot.details.passwordFunction == HashFunction::PIN;
+        }))
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN authentication requires HTTPS."};
     }
 
     // -----------------------------------------------------------------
