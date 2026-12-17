@@ -9,6 +9,9 @@
 #include <cinttypes>
 #include <ctime>
 #include <Mantids30/DataFormat/JSON/json.h>
+#include <Mantids30/Core/Helpers/totp.h>
+#include <boost/regex.hpp>
+#include <boost/json/value_to.hpp>
 
 using namespace Mantids30;
 using namespace Mantids30::Protocol::HTTP;
@@ -40,43 +43,41 @@ void UserPortal_Endpoints::addEndpoints(const std::shared_ptr<Endpoints> &endpoi
     endpoints->addEndpoint(HTTP::Method::_DELETE, "removeCredential", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &removeCredential);
     endpoints->addEndpoint(HTTP::Method::_POST, "createChallengeToken", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &createChallengeToken);
     endpoints->addEndpoint(HTTP::Method::_POST, "changeCredential", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &changeCredential);
+    endpoints->addEndpoint(HTTP::Method::_PUT, "setDuressCredential", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &setDuressCredential);
+    endpoints->addEndpoint(HTTP::Method::_DELETE, "removeDuressCredential", SecurityRequirements::JWT_COOKIE_AUTH, {}, nullptr, &removeDuressCredential);
+}
+
+bool UserPortal_Endpoints::validateCredentialChallenge(const RequestContext &request, std::string_view operation, JWT::Token &challenge, APIReturn &response)
+{
+    const std::string signedToken = request.clientRequest->getCookie("ChallengeToken");
+    if (!request.jwtValidator->verify(signedToken, &challenge) || challenge.getClaim("type") != "challenge" ||
+        challenge.getSubject() != request.jwtToken->getSubject() || challenge.getClaim("app") != request.jwtToken->getClaim("app") ||
+        DataFormat::JSON::ASSTRING_D(challenge.getClaim("parentTokenId"), "") != request.jwtToken->getJwtId() ||
+        DataFormat::JSON::ASSTRING(challenge.getClaim("details"), "operation", "") != operation)
+    {
+        response = APIReturn{HTTP::Status::Code::S_401_UNAUTHORIZED, "credential_verification_required", "Verify the current credential and try again."};
+        return false;
+    }
+    // A late response or another tab may overwrite the shared challenge cookie.
+    const auto requestedSlot = boost::json::try_value_to<uint32_t>(DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "slotId"));
+    const auto signedSlot = DataFormat::JSON::ASUINT_D(challenge.getClaim("slotId"), 0);
+    const auto binding = Globals::getIdentityManager()->authController->getAccountCredentialBinding(challenge.getSubject(), signedSlot);
+    if (!requestedSlot || *requestedSlot != signedSlot || !binding ||
+        *binding != DataFormat::JSON::ASSTRING_D(challenge.getClaim("credentialBinding"), ""))
+    {
+        response = APIReturn{HTTP::Status::Code::S_401_UNAUTHORIZED, "credential_verification_required", "Verify the current credential and try again."};
+        return false;
+    }
+    return true;
 }
 
 UserPortal_Endpoints::APIReturn UserPortal_Endpoints::changeCredential(void *context, const RequestContext &request, ClientDetails &clientDetails)
 {
     APIReturn response;
-    std::string challengeTokenSignedStr = request.clientRequest->getCookie("ChallengeToken");
     JWT::Token challengeToken;
-    JWT::VerifyError verifyError = JWT::VerifyError::NONE;
-    bool tokenVerified = request.jwtValidator->verify(challengeTokenSignedStr, &challengeToken, &verifyError);
-    bool appMatches = challengeToken.getClaim("app") == request.jwtToken->getClaim("app");
-    bool typeIsChallenge = challengeToken.getClaim("type") == "challenge";
-
-    if (!tokenVerified || !appMatches || !typeIsChallenge)
+    if (!validateCredentialChallenge(request, "changeCredential", challengeToken, response))
     {
-        if (!tokenVerified)
-        {
-            LOG_APP->log2(__func__,
-                          std::string(DataFormat::JSON::ASSTRING_D(request.jwtToken->getClaim("app"))),
-                          clientDetails.ipAddress,
-                          Logs::LogLevel::SECURITY_ALERT,
-                          "Challenge Token verification failed. Reason: %s",
-                          Mantids30::DataFormat::JWT::verifyErrorToString(verifyError).c_str());
-            return {HTTP::Status::Code::S_401_UNAUTHORIZED, "change_credential_failed", "Challenge Token Expired or Invalid, Try Again."};
-        }
-        else if (!appMatches)
-        {
-            return {HTTP::Status::Code::S_401_UNAUTHORIZED, "change_credential_failed", "Invalid Challenge Token: App mismatch"};
-        }
-        else if (!typeIsChallenge)
-        {
-            return {HTTP::Status::Code::S_401_UNAUTHORIZED, "change_credential_failed", "Invalid Challenge Token: Type is not 'challenge'"};
-        }
-    }
-
-    if (DataFormat::JSON::ASSTRING(challengeToken.getClaim("details"), "operation", "") != "changeCredential")
-    {
-        return {HTTP::Status::Code::S_401_UNAUTHORIZED, "change_credential_failed", "Invalid Operation for Challenge Token"};
+        return response;
     }
 
     std::string_view accountUUID = challengeToken.getSubject();
@@ -90,11 +91,17 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::changeCredential(void *con
     }
     cred.setExpirationTimeAutomatically();
 
-    if (!Globals::getIdentityManager()->authController->changeAccountCredential(clientDetails, accountUUID, accountUUID, cred, slotId))
+    const std::string binding(DataFormat::JSON::ASSTRING_D(challengeToken.getClaim("credentialBinding"), ""));
+    if (!Globals::getIdentityManager()->authController->changeAccountCredential(clientDetails, accountUUID, accountUUID, cred, slotId, binding))
     {
+        if (!validateCredentialChallenge(request, "changeCredential", challengeToken, response))
+        {
+            return response;
+        }
         return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "change_credential_failed", "Failed to change credential"};
     }
 
+    response.cookiesMap["ChallengeToken"].deleteCookie();
     return response;
 }
 
@@ -113,12 +120,16 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::createChallengeToken(void 
     uint32_t slotId = DataFormat::JSON::ASUINT((*request.inputJSON), "slotId", 0);
     const auto slots = Globals::getIdentityManager()->authController->listAllAuthenticationSlots();
     const auto selected = slots.find(slotId);
-    if (selected != slots.end() && selected->second.passwordFunction == HashFunction::PIN && !request.clientRequest->networkClientInfo.isSecure)
+    const auto operation = DataFormat::JSON::ASSTRING(DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "details"), "operation", "");
+    const bool emergencyOperation = operation == "setDuressCredential" || operation == "removeDuressCredential";
+    if (!request.clientRequest->networkClientInfo.isSecure &&
+        (emergencyOperation || (selected != slots.end() && selected->second.passwordFunction == HashFunction::PIN)))
     {
-        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "PIN verification requires HTTPS."};
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "Credential verification requires HTTPS."};
     }
     std::string verification (DataFormat::JSON::ASSTRING((*request.inputJSON), "verification", ""));
-    AuthenticationResult authResult = Globals::getIdentityManager()->authController->authenticateCredential(clientDetails, accountUUID, verification, slotId);
+    std::string credentialBinding;
+    AuthenticationResult authResult = Globals::getIdentityManager()->authController->authenticateCredentialForChallenge(clientDetails, accountUUID, verification, slotId, credentialBinding);
 
     // Log the authentication result
     LOG_APP->log2(__func__,
@@ -143,6 +154,7 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::createChallengeToken(void 
     token.setClaim("app", request.jwtToken->getClaim("app"));
     token.setClaim("parentTokenId", request.jwtToken->getJwtId());
     token.setClaim("slotId", slotId);
+    token.setClaim("credentialBinding", credentialBinding);
     token.setClaim("details", DataFormat::JSON::MEMBER_OR_NULL(*request.inputJSON, "details"));
 
     HTTP::Headers::Cookie cookie = HTTP::Headers::Cookie();
@@ -161,7 +173,15 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::listAllAuthCredentialSlots
 
     for (const auto &credEntry : creds)
     {
+        const auto duress = credEntry.second.first
+            ? Globals::getIdentityManager()->authController->hasAccountDuressCredential(accountUUID, credEntry.first)
+            : std::optional<bool>(false);
+        if (!duress)
+        {
+            return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "credential_lookup_failed", "Unable to load credentials."};
+        }
         boost::json::object entry{
+            {"hasDuressCredential", *duress},
             {"slotId",     credEntry.first},
             {"isActive",   credEntry.second.first},
             {"credential", credEntry.second.second.toJSON(authPolicy)},
@@ -439,5 +459,69 @@ UserPortal_Endpoints::APIReturn UserPortal_Endpoints::removeCredential(void *con
         return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "deletion_failed", "Failed to delete credential"};
     }
 
+    return response;
+}
+
+UserPortal_Endpoints::APIReturn UserPortal_Endpoints::setDuressCredential(void *, const RequestContext &request, ClientDetails &client)
+{
+    APIReturn response;
+    if (!request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "Emergency protection requires HTTPS."};
+    }
+    JWT::Token challenge;
+    if (!validateCredentialChallenge(request, "setDuressCredential", challenge, response))
+    {
+        return response;
+    }
+    const auto slot = DataFormat::JSON::ASUINT_D(challenge.getClaim("slotId"), 0);
+    auto *controller = Globals::getIdentityManager()->authController;
+    const auto primary = controller->getAccountCredentialPublicData(challenge.getSubject(), slot);
+    const std::string secret(DataFormat::JSON::ASSTRING(*request.inputJSON, "secret", ""));
+    if (primary.slotDetails.passwordFunction == HashFunction::GAUTHTIME)
+    {
+        const std::string code(DataFormat::JSON::ASSTRING(*request.inputJSON, "code", ""));
+        if (!CredentialValidator::isValidTOTPSecret(secret) || !boost::regex_match(code, boost::regex("[0-9]{6}")) ||
+            !Core::Helpers::OTP::TOTP::verifyToken(secret, code))
+        {
+            return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_otp", "Verify the new emergency authenticator code."};
+        }
+    }
+    const std::string binding(DataFormat::JSON::ASSTRING_D(challenge.getClaim("credentialBinding"), ""));
+    if (!controller->setAccountDuressCredential(client, challenge.getSubject(), slot, secret, binding))
+    {
+        if (!validateCredentialChallenge(request, "setDuressCredential", challenge, response))
+        {
+            return response;
+        }
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_credential", "Use a different credential that meets this slot's requirements."};
+    }
+    response.cookiesMap["ChallengeToken"].deleteCookie();
+    return response;
+}
+
+UserPortal_Endpoints::APIReturn UserPortal_Endpoints::removeDuressCredential(void *, const RequestContext &request, ClientDetails &client)
+{
+    APIReturn response;
+    if (!request.clientRequest->networkClientInfo.isSecure)
+    {
+        return {HTTP::Status::Code::S_400_BAD_REQUEST, "https_required", "Emergency protection requires HTTPS."};
+    }
+    JWT::Token challenge;
+    if (!validateCredentialChallenge(request, "removeDuressCredential", challenge, response))
+    {
+        return response;
+    }
+    const auto slot = DataFormat::JSON::ASUINT_D(challenge.getClaim("slotId"), 0);
+    const std::string binding(DataFormat::JSON::ASSTRING_D(challenge.getClaim("credentialBinding"), ""));
+    if (!Globals::getIdentityManager()->authController->removeAccountDuressCredential(client, challenge.getSubject(), slot, binding))
+    {
+        if (!validateCredentialChallenge(request, "removeDuressCredential", challenge, response))
+        {
+            return response;
+        }
+        return {HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "credential_update_failed", "Unable to update emergency protection."};
+    }
+    response.cookiesMap["ChallengeToken"].deleteCookie();
     return response;
 }

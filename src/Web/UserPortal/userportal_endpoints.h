@@ -36,6 +36,10 @@ public:
     static APIReturn changeCredential(void *context,
                                       const RequestContext &request,
                                       ClientDetails &clientDetails);
+    /** @brief Set one-use emergency protection after verifying the normal credential for this slot. */
+    static APIReturn setDuressCredential(void *context, const RequestContext &request, ClientDetails &clientDetails);
+    /** @brief Remove emergency protection after verifying the normal credential for this slot. */
+    static APIReturn removeDuressCredential(void *context, const RequestContext &request, ClientDetails &clientDetails);
 
     /**
      * @brief Returns the last login time for the authenticated user.
@@ -45,4 +49,9 @@ public:
      * @return APIReturn with lastLogin timestamp and ISO string.
      */
     static APIReturn getLastLogin(void *context, const RequestContext &request, ClientDetails &clientDetails);
+
+private:
+    /** @brief Bind every management challenge to its operation, account, session, requested slot and current verifier. */
+    static bool validateCredentialChallenge(const RequestContext &request, std::string_view operation,
+        Mantids30::DataFormat::JWT::Token &challenge, APIReturn &response);
 };
