@@ -16,6 +16,8 @@
 #include <Mantids30/DB/SQLite3/sqlconnector_sqlite3.h>
 #include <Mantids30/Core/Memory/a_datetime.h>
 #include <Mantids30/Core/Memory/a_uint32.h>
+#include <Mantids30/Core/Memory/a_string.h>
+#include <Mantids30/Core/Memory/a_var.h>
 #include <iostream>
 #include <algorithm>
 #include <stdexcept>
@@ -2323,7 +2325,9 @@ static void testPIN(Fixture &f)
     require(controller->setAccountCredentialLockedStatus(f.client, "user-uuid", "user-uuid", 61, false), "Unlock PIN");
     config.put("activeKeyId", "v2");
     PinCrypto::configure(config);
-    require(controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::AUTHENTICATED, "Rotate key during authentication");
+    std::string rotatedBinding;
+    require(controller->authenticateCredentialForChallenge(f.client, "user-uuid", "0007", 61, rotatedBinding) == AuthenticationResult::AUTHENTICATED &&
+        controller->getAccountCredentialBinding("user-uuid", 61) == rotatedBinding, "Challenge proof binds the rotated PIN record");
     require(controller->authenticateCredential(f.client, "user-uuid", "0082", *secondPINSlot) == AuthenticationResult::AUTHENTICATED &&
         controller->getAccountCredentialPublicData("user-uuid", *secondPINSlot).expirationTimestamp == secondPINData.expirationTimestamp,
         "Each PIN slot rotates independently without changing expiration");
@@ -2390,6 +2394,383 @@ static void testPIN(Fixture &f)
     PinCrypto::configure({});
 }
 
+/** @brief Exercise one-use alternate verifiers through normal authentication and transactional failure paths. */
+static void testDuressCredentials(Fixture &f)
+{
+    auto *controller = f.identity->authController;
+    require(!controller->setAccountDuressCredential(f.client, "user-uuid", 9999, "emergency"), "Empty slots cannot hold emergency protection");
+    require(!controller->setAccountDuressCredential(f.client, "user-uuid", 1, "secret"), "Normal and emergency passwords must differ");
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", 1, "emergency"), "Set emergency password");
+    require(controller->hasAccountDuressCredential("user-uuid", 1) == true &&
+        controller->hasAccountDuressCredential("user-uuid", 2) == false, "Emergency settings belong to one slot");
+    require(f.identity->initializeDatabase() && controller->hasAccountDuressCredential("user-uuid", 1) == true,
+        "Schema initialization preserves emergency protection");
+    require(controller->authenticateCredential(f.client, "user-uuid", "secret", 1) == AuthenticationResult::AUTHENTICATED &&
+        controller->hasAccountDuressCredential("user-uuid", 1) == true, "Normal authentication preserves its emergency verifier");
+
+    // User responses expose the setting, while verifier material stays out of public credentials.
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    actor.setClaim("app", "A");
+    RequestContext request;
+    request.jwtToken = &actor;
+    auto listing = UserPortal_Endpoints::listAllAuthCredentialSlotsPublicData(nullptr, request, f.client);
+    require(!listing.hasError() && listing.responseJSON()->as_array().front().as_object().at("hasDuressCredential").as_bool(),
+        "User credentials report emergency protection");
+    require(controller->getAccountCredentialPublicData("user-uuid", 1).hash.empty(), "Public credentials omit alternate verifier material");
+
+    // A failed transaction must preserve both the account and its one-use verifier.
+    f.exec("CREATE TRIGGER iam.fail_emergency_disable BEFORE UPDATE OF isEnabled ON accounts "
+           "WHEN NEW.accountUUID='user-uuid' AND NEW.isEnabled=0 BEGIN SELECT RAISE(ABORT,'test disable failure'); END;");
+    require(controller->authenticateCredential(f.client, "user-uuid", "emergency", 1) == AuthenticationResult::INTERNAL_ERROR &&
+        f.identity->accounts->getAccountFlags("user-uuid").enabled && controller->hasAccountDuressCredential("user-uuid", 1) == true,
+        "Failed emergency disable rolls back verifier consumption");
+    f.exec("DROP TRIGGER iam.fail_emergency_disable");
+
+    // The emergency check precedes all normal credential expiry and lock checks.
+    f.exec("UPDATE iam.accountCredentials SET isLocked=1,mustChange=1,expiration='2000-01-01 00:00:00',badAttempts=2 "
+           "WHERE f_accountUUID='user-uuid' AND f_AuthSlotId=1");
+    require(controller->authenticateCredential(f.client, "user-uuid", "emergency", 1) == AuthenticationResult::AUTHENTICATION_FAILED,
+        "Emergency use returns the ordinary authentication failure");
+    require(!f.identity->accounts->getAccountFlags("user-uuid").enabled && controller->hasAccountDuressCredential("user-uuid", 1) == false,
+        "Emergency use atomically disables the account and consumes the verifier");
+    require(controller->getAccountCredentialPublicData("user-uuid", 1).badAttempts == 2,
+        "Emergency use leaves normal credential counters untouched");
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    f.setCredential(1, false);
+    require(controller->authenticateCredential(f.client, "user-uuid", "emergency", 1) == AuthenticationResult::AUTHENTICATION_FAILED &&
+        f.identity->accounts->getAccountFlags("user-uuid").enabled, "Consumed emergency passwords cannot disable the account again");
+
+    // Replacing or deleting the parent credential clears its attached emergency verifier.
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", 2, "emergency-two"), "Set second-slot emergency password");
+    f.setCredential(2, false);
+    require(controller->hasAccountDuressCredential("user-uuid", 2) == false, "Credential replacement clears attached emergency protection");
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", 2, "emergency-two") &&
+        controller->removeAccountCredential(f.client, "user-uuid", "user-uuid", 2) &&
+        controller->hasAccountDuressCredential("user-uuid", 2) == false, "Credential removal cascades to emergency protection");
+    f.setCredential(2, false);
+
+    // Salted challenge mode uses the established slot salt for both verifiers.
+    for (const auto function : {HashFunction::PLAIN, HashFunction::SHA256, HashFunction::SHA512, HashFunction::SSHA256, HashFunction::SSHA512})
+    {
+        const auto slot = controller->createAuthenticationSlot(f.client, "user-uuid",
+            AuthenticationSlotDetails("Emergency challenge", function, boost::json::object{}, 0, 0, false));
+        require(slot.has_value(), "Create emergency challenge slot");
+        const auto normal = controller->createNewCredential(*slot, "normal-secret", false);
+        require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", normal, *slot) &&
+            controller->setAccountDuressCredential(f.client, "user-uuid", *slot, "alternate-secret"), "Store emergency challenge verifier");
+        Mantids30::Core::Memory::Abstract::STRING hash;
+        require(f.sql.qSelectSingleRow("SELECT hash FROM iam.accountDuressCredentials WHERE f_accountUUID='user-uuid' AND f_AuthSlotId=:slot;",
+            {{":slot", MAKE_VAR(UINT32, *slot)}}, {&hash}), "Read test alternate challenge verifier");
+        const std::string challengeSalt = "test-challenge";
+        require(controller->authenticateCredential(f.client, "user-uuid", Core::Helpers::Crypto::calcSHA256(hash.getValue() + challengeSalt),
+            *slot, Mode::CHALLENGE, challengeSalt) == AuthenticationResult::AUTHENTICATION_FAILED &&
+            !f.identity->accounts->getAccountFlags("user-uuid").enabled, "Every password function supports emergency challenge authentication");
+        f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    }
+
+    // The last administrator's explicitly configured emergency credential must still work.
+    f.exec("UPDATE iam.accounts SET isAdmin=1 WHERE accountUUID='user-uuid'");
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", 1, "last-admin-emergency"), "Configure last administrator emergency protection");
+    std::thread first([&] { controller->authenticateCredential(f.client, "user-uuid", "last-admin-emergency", 1); });
+    std::thread second([&] { controller->authenticateCredential(f.client, "user-uuid", "last-admin-emergency", 1); });
+    first.join();
+    second.join();
+    require(!f.identity->accounts->getAccountFlags("user-uuid").enabled && controller->hasAccountDuressCredential("user-uuid", 1) == false,
+        "Concurrent emergency use disables even the last administrator exactly once");
+    f.exec("UPDATE iam.accounts SET isEnabled=1,isAdmin=0 WHERE accountUUID='user-uuid'");
+
+    // TOTP uses an independent second seed; ordinary tokens retain their normal replay behavior.
+    const std::string normalSeed = "JBSWY3DPEHPK3PXP", emergencySeed = "GEZDGNBVGY3TQOJQ";
+    const auto otpSlot = controller->createAuthenticationSlot(f.client, "user-uuid",
+        AuthenticationSlotDetails("Emergency TOTP", HashFunction::GAUTHTIME, boost::json::object{}, 0, 0, false));
+    require(otpSlot.has_value() && controller->changeAccountCredential(f.client, "user-uuid", "user-uuid",
+        controller->createNewCredential(*otpSlot, normalSeed, false), *otpSlot), "Create normal authenticator");
+    require(!controller->setAccountDuressCredential(f.client, "user-uuid", *otpSlot, normalSeed) &&
+        !controller->setAccountDuressCredential(f.client, "user-uuid", *otpSlot, "invalid-seed"), "Reject identical or malformed emergency seeds");
+    require(!controller->setAccountDuressCredential(f.client, "user-uuid", *otpSlot, normalSeed + "A") &&
+        !controller->setAccountDuressCredential(f.client, "user-uuid", *otpSlot, normalSeed + "AAAAAAAA"),
+        "Reject alternate Base32 encodings and zero-extended keys that produce the normal authenticator's codes");
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", *otpSlot, emergencySeed), "Store second emergency authenticator");
+    const auto normalCode = Core::Helpers::OTP::TOTP::generateTOTP(normalSeed);
+    require(controller->authenticateCredential(f.client, "user-uuid", normalCode, *otpSlot) == AuthenticationResult::AUTHENTICATED &&
+        controller->authenticateCredential(f.client, "user-uuid", normalCode, *otpSlot) == AuthenticationResult::AUTHENTICATION_FAILED,
+        "Emergency checks do not consume normal OTPs or bypass replay detection");
+    const auto emergencyCode = Core::Helpers::OTP::TOTP::generateTOTP(emergencySeed);
+    f.exec("CREATE TRIGGER iam.fail_emergency_otp BEFORE UPDATE OF isEnabled ON accounts "
+           "WHEN NEW.accountUUID='user-uuid' AND NEW.isEnabled=0 BEGIN SELECT RAISE(ABORT,'test OTP disable failure'); END;");
+    require(controller->authenticateCredential(f.client, "user-uuid", emergencyCode, *otpSlot) == AuthenticationResult::INTERNAL_ERROR &&
+        controller->hasAccountDuressCredential("user-uuid", *otpSlot) == true, "Failed emergency TOTP transaction preserves its seed");
+    f.exec("DROP TRIGGER iam.fail_emergency_otp");
+    require(controller->authenticateCredential(f.client, "user-uuid", emergencyCode, *otpSlot) == AuthenticationResult::AUTHENTICATION_FAILED &&
+        !f.identity->accounts->getAccountFlags("user-uuid").enabled && controller->hasAccountDuressCredential("user-uuid", *otpSlot) == false,
+        "Second authenticator disables the account and deletes its seed");
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+
+    // PINs reuse their existing protected, UUID-bound records and slot length rules.
+    const auto keyPath = "/tmp/ufastauthd3-duress-pin-" + Core::Helpers::Random::createUUIDv4();
+    boost::property_tree::ptree config;
+    config.put("activeKeyId", "emergency");
+    config.put("keys.emergency", keyPath);
+    config.put("memoryKiB", 19456);
+    config.put("iterations", 2);
+    PinCrypto::configure(config);
+    require(PinCrypto::ensureActiveKey(), "Initialize emergency PIN key");
+    const auto pinSlot = controller->createAuthenticationSlot(f.client, "user-uuid",
+        AuthenticationSlotDetails("Emergency PIN", HashFunction::PIN, boost::json::object{{"minLength", 6}, {"maxLength", 8}}, 0, 0, false));
+    require(pinSlot.has_value() && controller->changeAccountCredential(f.client, "user-uuid", "user-uuid",
+        controller->createNewCredential(*pinSlot, "000007", false), *pinSlot), "Create normal PIN for emergency protection");
+    require(!controller->setAccountDuressCredential(f.client, "user-uuid", *pinSlot, "0007") &&
+        !controller->setAccountDuressCredential(f.client, "user-uuid", *pinSlot, "000007"), "Emergency PINs obey slot bounds and differ from the normal PIN");
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", *pinSlot, "000008") &&
+        controller->authenticateCredential(f.client, "user-uuid", "000007", *pinSlot) == AuthenticationResult::AUTHENTICATED,
+        "Normal PIN still works with emergency protection configured");
+    f.exec("INSERT INTO iam.accounts(accountUUID,expiration,isAdmin,isEnabled,isBlocked,isAccountConfirmed) VALUES('other-user','9999-12-31 23:59:59',0,1,0,1)");
+    require(controller->changeAccountCredential(f.client, "other-user", "other-user",
+        controller->createNewCredential(*pinSlot, "000009", false), *pinSlot) &&
+        controller->setAccountDuressCredential(f.client, "other-user", *pinSlot, "000010"), "Another account has independent emergency protection");
+    require(controller->authenticateCredential(f.client, "user-uuid", "000008", *pinSlot) == AuthenticationResult::AUTHENTICATION_FAILED &&
+        !f.identity->accounts->getAccountFlags("user-uuid").enabled && controller->hasAccountDuressCredential("user-uuid", *pinSlot) == false &&
+        f.identity->accounts->getAccountFlags("other-user").enabled && controller->hasAccountDuressCredential("other-user", *pinSlot) == true,
+        "Emergency PIN disables only its own account and consumes only its own verifier");
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    std::filesystem::remove(keyPath);
+    PinCrypto::configure({});
+}
+
+/** @brief Prove that a late credential replacement cannot authorize changes to its successor. */
+static void testDuressProofLifetime(Fixture &f)
+{
+    auto *controller = f.identity->authController;
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    f.setCredential(1, false);
+    const auto originalBinding = *controller->getAccountCredentialBinding("user-uuid", 1);
+
+    /** @brief Deterministically replace a row after its successful verification, before authentication returns. */
+    class SnapshotController : public IdentityManager_DB::AuthController_DB
+    {
+    public:
+        /** @brief Share the existing fixture database and replace only once. */
+        explicit SnapshotController(Fixture &fixture) : AuthController_DB(fixture.identity), fixture(fixture) {}
+        /** @brief Simulate an interleaved reset after the verified snapshot has already been accepted. */
+        void resetBadAttemptsOnAccountCredential(std::string_view uuid, const uint32_t &slot) override
+        {
+            AuthController_DB::resetBadAttemptsOnAccountCredential(uuid, slot);
+            if (replace)
+            {
+                replace = false;
+                const auto next = fixture.identity->authController->createNewCredential(slot, "reset-secret", false);
+                require(fixture.identity->authController->changeAccountCredential(fixture.client, uuid, uuid, next, slot), "Interleave credential reset");
+            }
+        }
+        Fixture &fixture;
+        bool replace = true;
+    };
+    // Retain collectors alongside this fixture's other process-lifetime services.
+    auto *snapshotController = new SnapshotController(f);
+    std::string proofBinding;
+    require(snapshotController->authenticateCredentialForChallenge(f.client, "user-uuid", "secret", 1, proofBinding) == AuthenticationResult::AUTHENTICATED &&
+        proofBinding == originalBinding && controller->getAccountCredentialBinding("user-uuid", 1) != proofBinding,
+        "Challenge proof identifies the verified snapshot rather than an interleaved replacement");
+    require(!controller->setAccountDuressCredential(f.client, "user-uuid", 1, "old-proof-emergency", proofBinding),
+        "Stale proof is rejected inside emergency credential mutation");
+    const auto currentBinding = *controller->getAccountCredentialBinding("user-uuid", 1);
+    require(controller->setAccountDuressCredential(f.client, "user-uuid", 1, "current-emergency", currentBinding) &&
+        !controller->removeAccountDuressCredential(f.client, "user-uuid", 1, proofBinding) &&
+        controller->hasAccountDuressCredential("user-uuid", 1) == true,
+        "Stale proof cannot remove a successor credential's emergency protection");
+    const auto replacement = controller->createNewCredential(1, "replacement-secret", false);
+    require(!controller->changeAccountAuthenticatedCredential(f.client, "user-uuid", "user-uuid", 1, "current-emergency", replacement) &&
+        !f.identity->accounts->getAccountFlags("user-uuid").enabled && controller->hasAccountDuressCredential("user-uuid", 1) == false,
+        "Authenticated replacement handles emergency input without recursive database locking");
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    require(controller->changeAccountAuthenticatedCredential(f.client, "user-uuid", "user-uuid", 1, "reset-secret", replacement) &&
+        controller->authenticateCredential(f.client, "user-uuid", "replacement-secret", 1) == AuthenticationResult::AUTHENTICATED,
+        "Normal authenticated credential replacement completes without database lock recursion");
+    f.setCredential(1, false);
+}
+
+/** @brief Bind emergency configuration to recent verification of this account and slot over HTTPS. */
+static void testDuressEndpoints(Fixture &f)
+{
+    HTTPv1_Base::Request http;
+    http.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    actor.setClaim("app", "A");
+    actor.setJwtId("emergency-session");
+    boost::json::value input = boost::json::object{{"slotId", 1}, {"secret", "endpoint-emergency"}};
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    request.jwtSigner = f.jwt;
+    request.jwtValidator = f.jwt;
+    request.inputJSON = &input;
+    require(UserPortal_Endpoints::setDuressCredential(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED,
+        "Emergency configuration requires a signed current-credential challenge");
+    boost::json::value verification = boost::json::object{{"slotId", 1}, {"verification", "secret"},
+        {"details", boost::json::object{{"operation", "setDuressCredential"}}}};
+    request.inputJSON = &verification;
+    http.networkClientInfo.setClientInformation("127.0.0.1", false, "");
+    require(UserPortal_Endpoints::createChallengeToken(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST,
+        "Emergency password verification also requires HTTPS");
+    request.inputJSON = &input;
+    http.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    JWT::Token proof;
+    request.inputJSON = &verification;
+    const auto issued = UserPortal_Endpoints::createChallengeToken(nullptr, request, f.client);
+    require(!issued.hasError() && f.jwt->verify(issued.cookiesMap.at("ChallengeToken").value, &proof) &&
+        DataFormat::JSON::ASSTRING_D(proof.getClaim("credentialBinding"), "") == *f.identity->authController->getAccountCredentialBinding("user-uuid", 1),
+        "Current-credential proof includes the identity of the actual verified credential");
+    request.inputJSON = &input;
+    const auto invoke = [&](JWT::Token token, bool secure = true) {
+        HTTPv1_Base::Request current;
+        current.networkClientInfo.setClientInformation("127.0.0.1", secure, "");
+        current.headers.add("Cookie", "ChallengeToken=" + f.jwt->signFromToken(token, false));
+        request.clientRequest = &current;
+        return UserPortal_Endpoints::setDuressCredential(nullptr, request, f.client);
+    };
+    require(invoke(proof, false).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST, "HTTP cannot configure emergency protection");
+    input.as_object()["slotId"] = 2;
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED &&
+        f.identity->authController->hasAccountDuressCredential("user-uuid", 1) == false &&
+        f.identity->authController->hasAccountDuressCredential("user-uuid", 2) == false,
+        "A stale challenge cookie for another slot cannot configure the wrong credential");
+    input.as_object().erase("slotId");
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED, "Emergency configuration requires an explicit intended slot");
+    input.as_object()["slotId"] = 1;
+    f.identity->authController->changeAccountCredential(f.client, "user-uuid", "user-uuid",
+        f.identity->authController->createNewCredential(1, "changed-secret", false), 1);
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED,
+        "A previous normal credential's proof cannot configure emergency protection");
+    f.setCredential(1, false);
+    proof.setExpirationTime(time(nullptr) - 1);
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED, "Expired proof cannot configure emergency protection");
+    proof.setExpirationTime(time(nullptr) + 120);
+    proof.setSubject("other-account");
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED, "Another account's challenge cannot configure emergency protection");
+    proof.setSubject("user-uuid");
+    proof.setClaim("parentTokenId", "other-session");
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED, "Another session's challenge cannot configure emergency protection");
+    proof.setClaim("parentTokenId", "emergency-session");
+    proof.setClaim("details", boost::json::object{{"operation", "changeCredential"}});
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED, "Normal replacement proof cannot configure emergency protection");
+    proof.setClaim("details", boost::json::object{{"operation", "setDuressCredential"}});
+    require(!invoke(proof).hasError() && f.identity->authController->hasAccountDuressCredential("user-uuid", 1) == true,
+        "Verified user can configure emergency protection");
+    http.headers.add("Cookie", "ChallengeToken=" + f.jwt->signFromToken(proof, false));
+    request.clientRequest = &http;
+    require(UserPortal_Endpoints::removeDuressCredential(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED,
+        "Removal requires its own operation-scoped challenge");
+    proof.setClaim("details", boost::json::object{{"operation", "removeDuressCredential"}});
+    HTTPv1_Base::Request removal;
+    removal.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    removal.headers.add("Cookie", "ChallengeToken=" + f.jwt->signFromToken(proof, false));
+    request.clientRequest = &removal;
+    require(!UserPortal_Endpoints::removeDuressCredential(nullptr, request, f.client).hasError() &&
+        f.identity->authController->hasAccountDuressCredential("user-uuid", 1) == false, "Verified user can remove emergency protection");
+
+    const auto slots = f.identity->authController->listAllAuthenticationSlots();
+    const auto otpSlot = std::find_if(slots.begin(), slots.end(), [](const auto &slot) {
+        return slot.second.passwordFunction == HashFunction::GAUTHTIME;
+    });
+    require(otpSlot != slots.end(), "Find the configured TOTP slot");
+    proof.setClaim("slotId", otpSlot->first);
+    proof.setClaim("credentialBinding", *f.identity->authController->getAccountCredentialBinding("user-uuid", otpSlot->first));
+    proof.setClaim("details", boost::json::object{{"operation", "setDuressCredential"}});
+    input = boost::json::object{{"slotId", otpSlot->first}, {"secret", "GEZDGNBVGY3TQOJQ"}, {"code", "invalid"}};
+    require(invoke(proof).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST &&
+        f.identity->authController->hasAccountDuressCredential("user-uuid", otpSlot->first) == false,
+        "The new emergency authenticator must be verified on the server");
+    input.as_object()["code"] = Core::Helpers::OTP::TOTP::generateTOTP("GEZDGNBVGY3TQOJQ");
+    require(!invoke(proof).hasError() && f.identity->authController->hasAccountDuressCredential("user-uuid", otpSlot->first) == true,
+        "The server accepts a verified second authenticator");
+    require(f.identity->authController->removeAccountDuressCredential(f.client, "user-uuid", otpSlot->first),
+        "Remove test emergency authenticator");
+
+    // Both interactive and embedded authentication use the same silent emergency failure.
+    require(f.identity->authController->setAccountDuressCredential(f.client, "user-uuid", 1, "login-emergency"), "Set interactive emergency password");
+    auto login = f.call(Method::_POST, "authorize", boost::json::object{{"accountName", "alice"}, {"app", "A"},
+        {"schemeId", 1}, {"currentSlotId", 1}, {"password", "login-emergency"}});
+    require(login.getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED && !Fixture::hasLoginCookie(login) &&
+        DataFormat::JSON::ASSTRING(*login.responseJSON(), "error", "") == "AUTH_ERR_106" &&
+        !f.identity->accounts->getAccountFlags("user-uuid").enabled, "Interactive emergency use returns ordinary failure and no login cookie");
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    require(f.identity->authController->setAccountDuressCredential(f.client, "user-uuid", 1, "embedded-emergency"), "Set embedded emergency password");
+    auto embedded = f.call(Method::_POST, "embedToken", boost::json::object{{"accountName", "alice"}, {"app", "A"}, {"schemeId", 1},
+        {"credentials", boost::json::array{boost::json::object{{"slotId", 1}, {"value", "embedded-emergency"}}}}});
+    require(embedded.getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED &&
+        !f.identity->accounts->getAccountFlags("user-uuid").enabled &&
+        f.identity->authController->hasAccountDuressCredential("user-uuid", 1) == false, "Embedded emergency use also disables the account without issuing tokens");
+}
+
+/** @brief Normal replacement cannot bypass emergency protection with a stale or cross-slot challenge. */
+static void testUserCredentialProofRoutes(Fixture &f)
+{
+    auto *controller = f.identity->authController;
+    f.exec("UPDATE iam.accounts SET isEnabled=1 WHERE accountUUID='user-uuid'");
+    f.setCredential(1, false);
+    HTTPv1_Base::Request proofRequest;
+    proofRequest.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    actor.setJwtId("normal-proof-session");
+    actor.setClaim("app", "A");
+    boost::json::value verification = boost::json::object{{"slotId", 1}, {"verification", "secret"},
+        {"details", boost::json::object{{"operation", "changeCredential"}}}};
+    RequestContext request;
+    request.clientRequest = &proofRequest;
+    request.jwtToken = &actor;
+    request.jwtSigner = f.jwt;
+    request.jwtValidator = f.jwt;
+    request.inputJSON = &verification;
+    auto issued = UserPortal_Endpoints::createChallengeToken(nullptr, request, f.client);
+    require(!issued.hasError(), "Verify current credential for normal replacement");
+    const auto signedProof = issued.cookiesMap.at("ChallengeToken").value;
+    const auto previousBinding = *controller->getAccountCredentialBinding("user-uuid", 1);
+    const auto next = controller->createNewCredential(1, "replacement-proof-secret", false);
+    boost::json::value input = boost::json::object{{"slotId", 2}, {"credential", next.toJSON(controller->getGlobalAuthenticationPolicy())}};
+    HTTPv1_Base::Request replacementRequest;
+    replacementRequest.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    replacementRequest.headers.add("Cookie", "ChallengeToken=" + signedProof);
+    request.clientRequest = &replacementRequest;
+    request.inputJSON = &input;
+    require(UserPortal_Endpoints::changeCredential(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED &&
+        controller->getAccountCredentialBinding("user-uuid", 1) == previousBinding,
+        "A normal replacement request cannot use another slot's shared challenge cookie");
+
+    require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid",
+        controller->createNewCredential(1, "new-normal-secret", false), 1) &&
+        controller->setAccountDuressCredential(f.client, "user-uuid", 1, "new-emergency-secret"), "Configure emergency protection after a normal reset");
+    const auto currentBinding = *controller->getAccountCredentialBinding("user-uuid", 1);
+    input.as_object()["slotId"] = 1;
+    require(UserPortal_Endpoints::changeCredential(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED &&
+        controller->getAccountCredentialBinding("user-uuid", 1) == currentBinding &&
+        controller->hasAccountDuressCredential("user-uuid", 1) == true,
+        "An old normal-replacement proof cannot overwrite a reset credential or clear its emergency verifier");
+    require(!controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", next, 1, previousBinding) &&
+        controller->hasAccountDuressCredential("user-uuid", 1) == true,
+        "Normal replacement rechecks the expected verifier inside the credential mutation lock");
+
+    verification.as_object()["verification"] = "new-normal-secret";
+    request.clientRequest = &proofRequest;
+    request.inputJSON = &verification;
+    issued = UserPortal_Endpoints::createChallengeToken(nullptr, request, f.client);
+    require(!issued.hasError(), "Verify the new normal credential");
+    HTTPv1_Base::Request freshReplacement;
+    freshReplacement.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    freshReplacement.headers.add("Cookie", "ChallengeToken=" + issued.cookiesMap.at("ChallengeToken").value);
+    request.clientRequest = &freshReplacement;
+    request.inputJSON = &input;
+    auto changed = UserPortal_Endpoints::changeCredential(nullptr, request, f.client);
+    require(!changed.hasError() && changed.cookiesMap.count("ChallengeToken") == 1 &&
+        controller->hasAccountDuressCredential("user-uuid", 1) == false &&
+        controller->authenticateCredential(f.client, "user-uuid", "replacement-proof-secret", 1) == AuthenticationResult::AUTHENTICATED,
+        "Freshly verified normal replacement still succeeds and cascades its attached emergency verifier");
+    require(UserPortal_Endpoints::changeCredential(nullptr, request, f.client).getHTTPResponseCode() == Status::Code::S_401_UNAUTHORIZED,
+        "The replaced verifier invalidates the old normal management proof");
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -2427,6 +2808,11 @@ int main()
         auto *pinFixture = new Fixture();
         testPINKeyInitialization();
         testPIN(*pinFixture);
+        auto *duressFixture = new Fixture();
+        testDuressCredentials(*duressFixture);
+        testDuressProofLifetime(*duressFixture);
+        testDuressEndpoints(*duressFixture);
+        testUserCredentialProofRoutes(*duressFixture);
         std::cout << "Security regression tests passed\n";
         return 0;
     }
