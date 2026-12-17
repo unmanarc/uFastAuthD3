@@ -2,6 +2,30 @@
 // Login Auth - Main authentication flow
 // ============================================================
 
+let activePINPad = null;
+/** @brief Bound browser input lifetime by both local timeout and the existing signed challenge. */
+function pinChallengeOptions() {
+    const options = {...currentSlot.details, onCancel: logout, expiredCancelLabel: 'Start again'};
+    if (transientToken) {
+        try {
+            const payload = JSON.parse(atob(transientToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+            options.lifetimeMs = Math.max(1, Math.min(60000, payload.exp * 1000 - Date.now()));
+        } catch (error) {
+            options.lifetimeMs = 1;
+        }
+    }
+    return options;
+}
+
+
+/** @brief Drop the previous PIN challenge and all input state. */
+function clearPINChallenge() {
+    if (activePINPad) {
+        activePINPad.destroy();
+        activePINPad = null;
+    }
+    $('#pinChallenge').remove();
+}
 let currentSlot = null;
 let transientToken = null;
 let cachedLastAuthorizeResponse = null;
@@ -61,7 +85,7 @@ function handleAuthorizeResponse(response, skipStrengthValidation) {
         var pwFunc = currentSlot.details.passwordFunction;
         
         // Only check strength for password types (not OTP) and if not skipping
-        if (pwFunc !== 5 && !skipStrengthValidation) {
+        if (pwFunc !== 5 && pwFunc !== 6 && !skipStrengthValidation) {
             var strengthValidator = null;
             if (currentSlot.details && currentSlot.details.strengthJSONValidator) {
                 strengthValidator = currentSlot.details.strengthJSONValidator;
@@ -131,6 +155,11 @@ function handleAuthorizeResponse(response, skipStrengthValidation) {
  * Send authorization request for each slot
  */
 function authorizeCredential(username, schemeId, password) {
+    if (currentSlot.details.passwordFunction === 6 && location.protocol !== 'https:') {
+        clearPINChallenge();
+        updateTextMessage('PIN authentication requires HTTPS.');
+        return;
+    }
     const forms = $("#genericPasswordForm, #otpForm");
     if (forms.attr('aria-busy') === 'true') {
         return;
@@ -155,10 +184,14 @@ function authorizeCredential(username, schemeId, password) {
             challengeSalt: ""
         }),
         success: function (response) {
+            clearPINChallenge();
             transientToken = response.transientToken;
             handleAuthorizeResponse(response, false);
         },
         error: function (xhr, status, error) {
+            if (currentSlot.details.passwordFunction === 6) {
+                showNextSlot();
+            }
             // Clear password and OTP fields on authorization error
             $("#genericPassword").val('').trigger('input');
             $("#otp").val('');
@@ -176,6 +209,7 @@ function authorizeCredential(username, schemeId, password) {
  * Hide all screens
  */
 function hideAllScreens() {
+    clearPINChallenge();
     $("#usernameForm").addClass("d-none");
     $("#genericPasswordForm").addClass("d-none");
     $("#otpForm").addClass("d-none");
@@ -189,6 +223,7 @@ function hideAllScreens() {
  * Update the content based on the current slot
  */
 function showNextSlot() {
+    clearPINChallenge();
     if (currentSlot == null) {
         updateTextMessage("Authenticated! Redirecting...");
         loadTokenAndRedirect();
@@ -201,7 +236,20 @@ function showNextSlot() {
 
     const { description, passwordFunction } = currentSlot.details;
 
-    if (passwordFunction === 5) {
+    if (passwordFunction === 6) {
+        hideAllScreens();
+        if (location.protocol !== 'https:') {
+            updateTextMessage('PIN authentication requires HTTPS.');
+            return;
+        }
+        const container = document.createElement('div');
+        container.id = 'pinChallenge';
+        document.querySelector('#genericPasswordForm').after(container);
+        updateTextMessage(description || 'Enter PIN');
+        activePINPad = mountPINPad(container, {...pinChallengeOptions(), hideTitle: true}, pin => {
+            authorizeCredential($('#username').val(), $('#currentSchemeId').val(), pin);
+        });
+    } else if (passwordFunction === 5) {
         // OTP input
         $('#otpLabel').text(description || 'One-time code');
         setFieldPrompt('otp', 'Please enter your ' + (description || 'one-time code'));

@@ -57,6 +57,40 @@ function validateChangePasswordFields() {
  */
 function showChangePasswordScreen() {
     changePasswordFunction = currentSlot.details.passwordFunction;
+    if (changePasswordFunction === 6) {
+        clearPINChallenge();
+        const container = document.createElement('div');
+        container.id = 'pinChallenge';
+        document.querySelector('#genericPasswordForm').after(container);
+        updateTextMessage('Choose a new PIN');
+        activePINPad = mountConfirmedPINPad(container, {...pinChallengeOptions(), confirmLabel: 'Change PIN'}, pin => {
+            if (location.protocol !== 'https:') {
+                clearPINChallenge();
+                return;
+            }
+            $.ajax({url: 'api/v1/changeCredential', type: 'PUT', contentType: 'application/json',
+                headers: {Authorization: 'Bearer ' + transientToken},
+                data: JSON.stringify({slotId: currentSlot.slotId, newCredential: {hash: pin, slotDetails: {passwordFunction: 6}}}),
+                success: response => {
+                    clearPINChallenge();
+                    transientToken = response.transientToken;
+                    handleAuthorizeResponse(response, true);
+                }, error: (xhr, status, error) => {
+                    showChangePasswordScreen();
+                    showErrorWithXHR(xhr, status, error);
+                }});
+        });
+        // Skippable expiration uses the same signed continuation as password slots.
+        if (window.canSkipPasswordChange) {
+            const skip = document.createElement('button');
+            skip.type = 'button';
+            skip.className = 'btn btn-link d-block mx-auto mt-2';
+            skip.textContent = 'Skip PIN change';
+            skip.onclick = skipPasswordChange;
+            container.append(skip);
+        }
+        return;
+    }
 
     // Get the strength validator from slot details
     currentStrengthValidator = null;
@@ -100,6 +134,7 @@ function cancelChangePassword() {
  * Skip password change (when canSkipPasswordChange is true)
  */
 function skipPasswordChange() {
+    clearPINChallenge();
     currentStrengthValidator = null;
     $("#changePasswordScreen").addClass('d-none');
     updateTextMessage('Password change skipped. Continuing login...');

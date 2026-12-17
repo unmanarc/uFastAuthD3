@@ -176,13 +176,17 @@ function renderRegistration(schema) {
         } else {
             const password = registrationControl(credentials, title, 'password', true);
             password.autocomplete = 'new-password';
-            password.maxLength = 4096;
+            password.maxLength = slot.details.passwordFunction === 6 ? slot.details.pinMaxLength : 4096;
             const checklist = document.createElement('div');
             checklist.className = 'small mb-3';
             credentials.append(checklist);
             const confirm = registrationControl(credentials, 'Confirm ' + title, 'password', true);
             confirm.autocomplete = 'new-password';
             password.addEventListener('input', () => {
+                if (slot.details.passwordFunction === 6) {
+                    checklist.textContent = 'PIN length: ' + slot.details.pinMinLength + '–' + slot.details.pinMaxLength + ' digits';
+                    return;
+                }
                 const result = validatePasswordAgainstStrength('', password.value, slot.details.strengthJSONValidator, registrationLogins());
                 checklist.replaceChildren();
                 for (const check of result.checks) {
@@ -272,6 +276,12 @@ function registrationSuggestions(suggestions) {
 /** @brief Submit fixed data through the server-enforced delay, then display success or field conflicts. */
 async function submitRegistration(event) {
     event.preventDefault();
+    // Reject before building or sending a body containing a raw PIN.
+    if (window.location.protocol !== 'https:' &&
+        [...registrationCredentials.values()].some(entry => entry.slot.details.passwordFunction === 6)) {
+        registrationMessage('PIN registration requires HTTPS.');
+        return;
+    }
     const fieldValues = {};
     const credentials = {};
     try {
@@ -291,6 +301,14 @@ async function submitRegistration(event) {
             if (entry.password) {
                 if (entry.password.value !== entry.confirm.value) {
                     throw new Error('Passwords do not match: ' + entry.slot.details.description);
+                }
+                if (entry.slot.details.passwordFunction === 6) {
+                    if (!validatePINLength(entry.password.value, entry.slot.details)) {
+                        registrationMessage('Enter a numeric PIN within the configured length range.');
+                        return;
+                    }
+                    credentials[slotId] = {password: entry.password.value};
+                    continue;
                 }
                 const result = validatePasswordAgainstStrength('', entry.password.value, entry.slot.details.strengthJSONValidator, registrationLogins());
                 if (!result.valid) {

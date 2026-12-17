@@ -39,6 +39,7 @@ function validateSessionAndShowScreen() {
 }
 
 function logout() {
+    clearPINChallenge();
     $.ajax({
         url: "api/v1/logout",
         type: "POST",
