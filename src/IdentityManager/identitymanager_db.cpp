@@ -235,6 +235,16 @@ bool IdentityManager_DB::initializeDatabase()
                                              FOREIGN KEY(`f_accountUUID`)        REFERENCES accounts(`accountUUID`) ON DELETE CASCADE
                                                                         );
                                     )",
+        // Emergency verifiers belong to a configured credential, never to an empty slot.
+        R"(CREATE TABLE IF NOT EXISTS iam.accountDuressCredentials (
+            f_AuthSlotId INTEGER NOT NULL,
+            f_accountUUID CHAR(36) NOT NULL,
+            hash TEXT NOT NULL,
+            salt VARCHAR(256) NOT NULL,
+            PRIMARY KEY(f_AuthSlotId, f_accountUUID),
+            FOREIGN KEY(f_AuthSlotId, f_accountUUID)
+                REFERENCES accountCredentials(f_AuthSlotId, f_accountUUID) ON DELETE CASCADE
+        );)",
         R"(CREATE TABLE IF NOT EXISTS `iam`.`applicationRoles` (
                                              `f_appName`                 VARCHAR(256) NOT NULL,
                                              `roleName`                  VARCHAR(256) NOT NULL,

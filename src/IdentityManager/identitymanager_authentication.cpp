@@ -5,6 +5,7 @@
 #include <Mantids30/Core/Helpers/random.h>
 
 #include <boost/json/object.hpp>
+#include <algorithm>
 #include <optional>
 #include <string>
 
@@ -87,7 +88,35 @@ AuthenticationResult IdentityManager::AuthController::authenticateCredential(con
                                                                              // Extras...
                                                                              std::shared_ptr<TransientAuthenticationContext> authContext)
 {
+    return authenticateCredentialImpl(clientDetails, accountUUID, incomingPassword, slotId, authMode, challengeSalt, authContext, nullptr);
+}
+
+AuthenticationResult IdentityManager::AuthController::authenticateCredentialImpl(const ClientDetails &clientDetails, std::string_view accountUUID,
+    std::string_view incomingPassword, const uint32_t &slotId, const Mode &authMode, std::string_view challengeSalt,
+    std::shared_ptr<TransientAuthenticationContext> authContext, std::string *binding)
+{
     std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
+    if (binding)
+    {
+        binding->clear();
+    }
+    // The alternate verifier is checked before normal slot, lock and lifecycle checks.
+    Credential duress;
+    bool duressFound = false;
+    if (!retrieveAccountDuressCredential(accountUUID, slotId, duress, duressFound))
+    {
+        return AuthenticationResult::INTERNAL_ERROR;
+    }
+    if (duressFound && IS_CREDENTIAL_AUTHENTICATED(validateStoredCredential(accountUUID, duress, incomingPassword, challengeSalt, authMode, nullptr, false)))
+    {
+        if (!consumeAccountDuressCredential(clientDetails, accountUUID, slotId, duress.hash))
+        {
+            return AuthenticationResult::INTERNAL_ERROR;
+        }
+        // Expose the usual failure, without advertising the emergency action or changing normal counters.
+        insertAccountAuthCredentialSlotLog(accountUUID, slotId, clientDetails, static_cast<uint16_t>(AuthenticationResult::AUTHENTICATION_FAILED));
+        return AuthenticationResult::AUTHENTICATION_FAILED;
+    }
     AuthenticationResult authResult = AuthenticationResult::INVALID_ACCOUNT;
     bool accountFound = false, authSlotFound = false;
     Credential pStoredCredentialData;
@@ -183,6 +212,15 @@ AuthenticationResult IdentityManager::AuthController::authenticateCredential(con
         {
             authResult = AuthenticationResult::INTERNAL_ERROR;
         }
+        else
+        {
+            pStoredCredentialData.hash = replacement;
+        }
+    }
+    // Use the verified snapshot, never a later row that another daemon could have replaced.
+    if (binding && IS_CREDENTIAL_AUTHENTICATED(authResult))
+    {
+        *binding = credentialBinding(pStoredCredentialData);
     }
     updateCredentialAuthStatus(authResult, accountUUID, pStoredCredentialData, slotId, clientDetails);
 
@@ -233,52 +271,29 @@ std::map<uint32_t, Credential> IdentityManager::AuthController::getAccountAllCre
     return result;
 }
 
-// TODO: this can only be called when authenticated.
+/** @brief Verify and replace under one credential lock without holding a database lock during authentication. */
 bool IdentityManager::AuthController::changeAccountAuthenticatedCredential(const ClientDetails &clientInfo, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId,
                                                                            std::string_view sCurrentPassword, const Credential &passwordData, Mode authMode, std::string_view challengeSalt)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
+    const auto slots = listAllAuthenticationSlots();
+    const auto slot = slots.find(slotId);
+    if (slot == slots.end() || !slot->second.isCompatible(passwordData.slotDetails))
     {
-        std::shared_lock<std::shared_mutex> lock(m_parent->m_mutex);
-
-        std::map<uint32_t, AuthenticationSlotDetails> authSlots = listAllAuthenticationSlots();
-
-        if (authSlots.find(slotId) == authSlots.end())
-        {
-            // Bad, no slot id available...
-            return false;
-        }
-
-        if (!authSlots[slotId].isCompatible(passwordData.slotDetails))
-        {
-            // Bad, not compatible password...
-            return false;
-        }
-
-        bool accountFound, authSlotFound;
-
-        Credential storedCredential = retrieveAccountCredential(accountUUID, slotId, &accountFound, &authSlotFound);
-
-        if (!accountFound)
-        {
-            // Account not found, you can't change this password...
-            return false;
-        }
-
-        if (authSlotFound)
-        {
-            // If the slotId has been initialized, authenticate the current credential.
-            AuthenticationResult i = authenticateCredential(clientInfo, accountUUID, sCurrentPassword, slotId, authMode, challengeSalt);
-            // Now take the authentication and add/change the credential
-            if (!(IS_CREDENTIAL_AUTHENTICATED(i)))
-            {
-                // Change the requested index.
-                return false;
-            }
-        }
+        return false;
     }
-
-    // change it here...
-    return changeAccountCredential(clientInfo, performedBy, accountUUID, passwordData, slotId);
+    bool accountFound = false, authSlotFound = false;
+    retrieveAccountCredential(accountUUID, slotId, &accountFound, &authSlotFound);
+    if (!accountFound)
+    {
+        return false;
+    }
+    std::string binding;
+    if (authSlotFound && !IS_CREDENTIAL_AUTHENTICATED(authenticateCredentialImpl(clientInfo, accountUUID, sCurrentPassword, slotId, authMode, challengeSalt, nullptr, &binding)))
+    {
+        return false;
+    }
+    return changeAccountCredential(clientInfo, performedBy, accountUUID, passwordData, slotId, binding);
 }
 
 
@@ -382,21 +397,35 @@ bool IdentityManager::AuthController::setAccountPasswordOnScheme(const ClientDet
 
 Credential IdentityManager::AuthController::createNewCredential(const uint32_t &slotId, std::string_view passwordInput, bool mustChange)
 {
-    Credential result;
-
-    std::map<uint32_t, AuthenticationSlotDetails> authSlots = listAllAuthenticationSlots();
-
-    if (authSlots.find(slotId) == authSlots.end())
+    const auto authSlots = listAllAuthenticationSlots();
+    const auto slot = authSlots.find(slotId);
+    if (slot == authSlots.end())
     {
-        return result;
+        return {};
     }
+    return createCredential(slot->second, passwordInput, mustChange);
+}
 
-    result.slotDetails = authSlots[slotId];
+Credential IdentityManager::AuthController::createCredential(const AuthenticationSlotDetails &details, std::string_view passwordInput, bool mustChange, const unsigned char *salt)
+{
+    Credential result;
+    result.slotDetails = details;
     result.mustChange = mustChange;
     // Zero is the persistent representation of a credential that never expires.
     result.expirationTimestamp = result.slotDetails.defaultExpirationSeconds == 0
                                      ? 0 : time(nullptr) + result.slotDetails.defaultExpirationSeconds;
 
+    if (details.passwordFunction == HashFunction::SSHA256 || details.passwordFunction == HashFunction::SSHA512)
+    {
+        if (salt)
+        {
+            std::copy_n(salt, 4, result.ssalt);
+        }
+        else
+        {
+            Core::Helpers::Random::createRandomSalt32(result.ssalt);
+        }
+    }
     if (result.slotDetails.passwordFunction.has_value())
     {
         switch (static_cast<HashFunction>(result.slotDetails.passwordFunction.value()))
@@ -418,13 +447,11 @@ Credential IdentityManager::AuthController::createNewCredential(const uint32_t &
         break;
         case HashFunction::SSHA256:
         {
-            Mantids30::Core::Helpers::Random::createRandomSalt32(result.ssalt);
             result.hash = Core::Helpers::Crypto::calcSSHA256(passwordInput, result.ssalt);
         }
         break;
         case HashFunction::SSHA512:
         {
-            Mantids30::Core::Helpers::Random::createRandomSalt32(result.ssalt);
             result.hash = Core::Helpers::Crypto::calcSSHA512(passwordInput, result.ssalt);
         }
         break;
@@ -440,6 +467,68 @@ Credential IdentityManager::AuthController::createNewCredential(const uint32_t &
     }
 
     return result;
+}
+
+std::string IdentityManager::AuthController::credentialBinding(const Credential &credential)
+{
+    return Core::Helpers::Crypto::calcSHA256(DataFormat::JSON::toString(boost::json::object{
+        {"hash", credential.hash}, {"salt", Core::Helpers::Encoders::toHex(credential.ssalt, 4)},
+        {"function", credential.slotDetails.passwordFunction.has_value() ? static_cast<unsigned>(*credential.slotDetails.passwordFunction) : 500}}));
+}
+
+std::optional<std::string> IdentityManager::AuthController::getAccountCredentialBinding(std::string_view uuid, uint32_t slot)
+{
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
+    bool accountFound = false, slotFound = false;
+    const auto credential = retrieveAccountCredential(uuid, slot, &accountFound, &slotFound);
+    if (!accountFound || !slotFound)
+    {
+        return std::nullopt;
+    }
+    return credentialBinding(credential);
+}
+
+AuthenticationResult IdentityManager::AuthController::authenticateCredentialForChallenge(const ClientDetails &client, std::string_view uuid,
+                                                                                       std::string_view secret, uint32_t slot, std::string &binding)
+{
+    return authenticateCredentialImpl(client, uuid, secret, slot, Mode::PLAIN, "", nullptr, &binding);
+}
+
+bool IdentityManager::AuthController::setAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view secret, std::string_view expectedBinding)
+{
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
+    bool accountFound = false, slotFound = false;
+    const Credential primary = retrieveAccountCredential(uuid, slot, &accountFound, &slotFound);
+    if (!accountFound || !slotFound || secret.empty() || secret.size() > 4096 ||
+        (!expectedBinding.empty() && credentialBinding(primary) != expectedBinding))
+    {
+        return false;
+    }
+    if (primary.slotDetails.passwordFunction == HashFunction::GAUTHTIME)
+    {
+        // A second authenticator is independent of the normal seed and its replay cache.
+        if (!isDistinctTOTPSecret(primary.hash, secret))
+        {
+            return false;
+        }
+    }
+    else if (IS_CREDENTIAL_AUTHENTICATED(validateStoredCredential(uuid, primary, secret, "", Mode::PLAIN)))
+    {
+        return false;
+    }
+
+    // Salted challenge responses must use the same salt supplied for this slot.
+    Credential alternate = createCredential(primary.slotDetails, secret, false, primary.ssalt);
+    alternate.expirationTimestamp = 0;
+    if (primary.slotDetails.passwordFunction == HashFunction::PIN)
+    {
+        alternate.hash = PinCrypto::create(uuid, alternate.pendingPIN, primary.slotDetails.pinMinimumLength(), primary.slotDetails.pinMaximumLength());
+    }
+    if (alternate.hash.empty())
+    {
+        return false;
+    }
+    return storeAccountDuressCredential(client, uuid, slot, alternate, primary.hash);
 }
 
 boost::json::value IdentityManager::AuthController::getApplicableAuthenticationSchemesForAccount(std::string_view app, std::string_view activity, std::string_view accountUUID,

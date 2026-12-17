@@ -356,11 +356,24 @@ public:
         static boost::json::array authSlotsToJSON(const std::vector<AuthenticationSchemeUsedSlot> &authSlots);
         void updateCredentialAuthStatus(const AuthenticationResult &authResult, std::string_view accountUUID, const Credential &storedCredentialData, const uint32_t &slotId,
                                         const ClientDetails &clientDetails);
+        /** @brief Share normal authentication while optionally capturing the exact verifier that accepted the input. */
+        AuthenticationResult authenticateCredentialImpl(const ClientDetails &client, std::string_view uuid, std::string_view secret,
+            const uint32_t &slot, const Mode &mode, std::string_view salt, std::shared_ptr<TransientAuthenticationContext> context, std::string *binding);
 
     protected:
         std::recursive_mutex m_credentialMutex; ///< Serialize verification, status changes and credential replacement.
         /** @brief Replace a credential hash without altering slot policy state. */
         virtual bool replaceCredentialHash(std::string_view uuid, uint32_t slot, std::string_view previous, std::string_view replacement) = 0;
+        /** @brief Read the alternate credential, distinguishing absence from a storage failure. */
+        virtual bool retrieveAccountDuressCredential(std::string_view uuid, uint32_t slot, Credential &credential, bool &found) = 0;
+        /** @brief Store an alternate verifier for an existing account credential. */
+        virtual bool storeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, const Credential &credential, std::string_view primaryHash) = 0;
+        /** @brief Atomically consume the matching alternate verifier and disable its account. */
+        virtual bool consumeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view hash) = 0;
+        /** @brief Hash an input using existing slot rules and an optional established salt. */
+        static Credential createCredential(const AuthenticationSlotDetails &details, std::string_view input, bool mustChange, const unsigned char *salt = nullptr);
+        /** @brief Fingerprint verifier identity without exposing its stored hash or seed in a challenge token. */
+        static std::string credentialBinding(const Credential &credential);
         AuthenticationPolicy m_authenticationPolicy;
         virtual Credential retrieveAccountCredential(std::string_view accountUUID, const uint32_t &slotId, bool *accountFound, bool *authSlotFound) = 0;
 
@@ -389,7 +402,19 @@ public:
         virtual void incrementBadAttemptsOnAccountCredential(std::string_view accountUUID, const uint32_t &slotId) = 0;
 
         // Account Credentials:
-        virtual bool changeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, Credential passwordData, uint32_t slotId) = 0;
+        /** @brief Configure a distinct one-use emergency credential for an active slot. */
+        bool setAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view secret, std::string_view expectedBinding = "");
+        /** @brief Read the current verifier identity for checking a signed management proof. */
+        std::optional<std::string> getAccountCredentialBinding(std::string_view uuid, uint32_t slot);
+        /** @brief Authenticate and capture the verified snapshot, including any successful PIN rehash. */
+        AuthenticationResult authenticateCredentialForChallenge(const ClientDetails &client, std::string_view uuid, std::string_view secret, uint32_t slot, std::string &binding);
+        /** @brief Report only whether the authenticated user's slot has emergency protection. */
+        virtual std::optional<bool> hasAccountDuressCredential(std::string_view uuid, uint32_t slot) = 0;
+        /** @brief Remove emergency protection without replacing the normal credential. */
+        virtual bool removeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view expectedBinding = "") = 0;
+        /** @brief Replace a credential, optionally requiring the verifier captured by a management proof. */
+        virtual bool changeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, Credential passwordData, uint32_t slotId,
+            std::string_view expectedBinding = "") = 0;
         // TODO: the slotId of the master password should be configured in a configuration file.
         bool recoverAccountMasterCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, std::string *password);
 

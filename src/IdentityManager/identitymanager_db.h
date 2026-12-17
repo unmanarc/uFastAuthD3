@@ -37,6 +37,7 @@ public:
 
     /////////////////////////////////////////////////////////////////////////////////
     // Accounts DB Class
+    class AuthController_DB;
     class Accounts_DB : public Accounts
     {
     public:
@@ -52,6 +53,7 @@ public:
         friend class Applications_DB;
         friend class ApplicationRoles_DB;
         friend class ApplicationScopes_DB;
+        friend class AuthController_DB;
 
         bool extendInactivity(std::string_view accountUUID, const time_t &validUntil) override;
 
@@ -129,6 +131,8 @@ public:
                                                                             const std::map<std::string, std::string> &inputFieldValues, bool isAdmin) override;
 
     private:
+        /** @brief Update enabled state under the caller's lock; emergency protection may disable the last administrator. */
+        bool _disableAccount(const ClientDetails &client, std::string_view performedBy, std::string_view uuid, bool disabled, bool protectLastAdmin = true);
         /** @brief Test for a nondeleted account while the caller holds the database lock. */
         bool _doesAccountExist(std::string_view accountUUID);
 
@@ -313,6 +317,16 @@ public:
 
         ////////////////////////////////////////////////////////////////////////////////////////
         // Account Credentials:
+        /** @copydoc IdentityManager::AuthController::retrieveAccountDuressCredential */
+        bool retrieveAccountDuressCredential(std::string_view uuid, uint32_t slot, Credential &credential, bool &found) override;
+        /** @copydoc IdentityManager::AuthController::storeAccountDuressCredential */
+        bool storeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, const Credential &credential, std::string_view primaryHash) override;
+        /** @copydoc IdentityManager::AuthController::consumeAccountDuressCredential */
+        bool consumeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view hash) override;
+        /** @copydoc IdentityManager::AuthController::hasAccountDuressCredential */
+        std::optional<bool> hasAccountDuressCredential(std::string_view uuid, uint32_t slot) override;
+        /** @copydoc IdentityManager::AuthController::removeAccountDuressCredential */
+        bool removeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view expectedBinding = "") override;
         Credential retrieveAccountCredential(std::string_view accountUUID, const uint32_t &slotId, bool *accountFound, bool *authSlotFound) override;
         std::pair<uint32_t, uint32_t> getAccountActiveCredentialsCount(std::string_view accountUUID) override;
         std::set<uint32_t> listUsedAuthenticationSlotsOnAccount(std::string_view accountUUID) override;
@@ -323,7 +337,9 @@ public:
         void resetBadAttemptsOnAccountCredential(std::string_view accountUUID, const uint32_t &slotId) override;
         void incrementBadAttemptsOnAccountCredential(std::string_view accountUUID, const uint32_t &slotId) override;
 
-        bool changeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, Credential passwordData, uint32_t slotId) override;
+        /** @copydoc IdentityManager::AuthController::changeAccountCredential */
+        bool changeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, Credential passwordData, uint32_t slotId,
+            std::string_view expectedBinding = "") override;
         bool activateAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId, std::string_view hash,
                                        std::string_view ssalt) override;
         bool setAccountCredentialMustChange(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId, bool mustChange) override;

@@ -316,8 +316,12 @@ bool IdentityManager_DB::Accounts_DB::_doesAccountExist(std::string_view account
 bool IdentityManager_DB::Accounts_DB::disableAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, bool disabled)
 {
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    return _disableAccount(clientDetails, performedBy, accountUUID, disabled);
+}
 
-    if (disabled && !isThereAnotherAdmin(accountUUID))
+bool IdentityManager_DB::Accounts_DB::_disableAccount(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, bool disabled, bool protectLastAdmin)
+{
+    if (disabled && protectLastAdmin && !isThereAnotherAdmin(accountUUID))
     {
         return false;
     }

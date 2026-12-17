@@ -1,6 +1,7 @@
 #include "identitymanager_db.h"
 
 #include <Mantids30/DataFormat/JSON/datatables.h>
+#include <Mantids30/DB/Common/transaction.h>
 
 
 #include <Mantids30/Core/Memory/a_bool.h>
@@ -265,9 +266,20 @@ bool IdentityManager_DB::AuthController_DB::doesCredentialSlotExistOnAccount(std
 }
 
 bool IdentityManager_DB::AuthController_DB::changeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, Credential passwordData,
-                                                                    uint32_t slotId)
+                                                                    uint32_t slotId, std::string_view expectedBinding)
 {
     std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
+    std::string previousHash;
+    if (!expectedBinding.empty())
+    {
+        bool accountFound = false, slotFound = false;
+        const auto previous = retrieveAccountCredential(accountUUID, slotId, &accountFound, &slotFound);
+        if (!accountFound || !slotFound || credentialBinding(previous) != expectedBinding)
+        {
+            return false;
+        }
+        previousHash = previous.hash;
+    }
     std::map<uint32_t, AuthenticationSlotDetails> authSlots = listAllAuthenticationSlots();
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
@@ -301,19 +313,26 @@ bool IdentityManager_DB::AuthController_DB::changeAccountCredential(const Client
         }
     }
 
-    // Única operación SQL
-    bool success = _parent->m_sqlConnector->qExecuteEx(R"(
+    // Check and replace in one statement so another writer cannot reset the verified credential between them.
+    auto query = _parent->m_sqlConnector->qExecute(R"(
             INSERT OR REPLACE INTO iam.accountCredentials (f_AuthSlotId, f_accountUUID, hash, expiration, salt, mustChange)
-            VALUES (:slotId, :account, :hash, :expiration, :salt, :mustChange);
+            SELECT :slotId, :account, :hash, :expiration, :salt, :mustChange
+            WHERE :checkPrevious=0 OR EXISTS (
+                SELECT 1 FROM iam.accountCredentials
+                WHERE f_AuthSlotId=:slotId AND f_accountUUID=:account AND hash=:previousHash
+            );
         )",
                                                        {{":slotId", MAKE_VAR(UINT32, slotId)},
                                                         {":account", MAKE_VAR(STRING, accountUUID)},
                                                         {":hash", MAKE_VAR(STRING, passwordData.hash)},
                                                         {":expiration", MAKE_VAR(DATETIME, passwordData.expirationTimestamp)},
                                                         {":salt", MAKE_VAR(STRING, Mantids30::Core::Helpers::Encoders::toHex(passwordData.ssalt, 4))},
-                                                        {":mustChange", MAKE_VAR(BOOL, passwordData.mustChange)}
-
+                                                        {":mustChange", MAKE_VAR(BOOL, passwordData.mustChange)},
+                                                        {":checkPrevious", MAKE_VAR(BOOL, !expectedBinding.empty())},
+                                                        {":previousHash", MAKE_VAR(STRING, previousHash)}
                                                        });
+    const bool success = query && query->isSuccessful() && query->getAffectedRecords() == 1;
+    query.reset();
 
     if (success)
     {
@@ -485,4 +504,121 @@ bool IdentityManager_DB::AuthController_DB::replaceCredentialHash(std::string_vi
         {{":replacement", MAKE_VAR(STRING, replacement)}, {":uuid", MAKE_VAR(STRING, uuid)},
          {":slot", MAKE_VAR(UINT32, slot)}, {":previous", MAKE_VAR(STRING, previous)}});
     return query && query->isSuccessful() && query->getAffectedRecords() == 1;
+}
+
+bool IdentityManager_DB::AuthController_DB::retrieveAccountDuressCredential(std::string_view uuid, uint32_t slot, Credential &credential, bool &found)
+{
+    std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
+    found = false;
+    Abstract::STRING hash, salt, validation;
+    Abstract::UINT32 function;
+    const auto query = _parent->m_sqlConnector->qSelect(
+        "SELECT d.hash,d.salt,s.function,s.strengthJSONValidator FROM iam.accountDuressCredentials d "
+        "JOIN iam.accountCredentials c ON c.f_accountUUID=d.f_accountUUID AND c.f_AuthSlotId=d.f_AuthSlotId "
+        "JOIN iam.authenticationSlots s ON s.slotId=d.f_AuthSlotId "
+        "JOIN iam.accounts a ON a.accountUUID=d.f_accountUUID AND a.isDeleted=0 "
+        "WHERE d.f_accountUUID=:uuid AND d.f_AuthSlotId=:slot;",
+        {{":uuid", MAKE_VAR(STRING, uuid)}, {":slot", MAKE_VAR(UINT32, slot)}}, {&hash, &salt, &function, &validation});
+    if (!query || !query->isSuccessful())
+    {
+        return false;
+    }
+    if (!query->step())
+    {
+        return query->isSuccessful();
+    }
+    credential.slotDetails.passwordFunction = toHashFunction(function.getValue());
+    credential.slotDetails.strengthJSONValidator = DataFormat::JSON::parse(validation.getValue().c_str());
+    credential.hash = hash.getValue();
+    credential.expirationTimestamp = 0;
+    credential.mustChange = false;
+    Core::Helpers::Encoders::fromHex(salt.getValue(), credential.ssalt, 4);
+    found = true;
+    return credential.slotDetails.passwordFunction.has_value();
+}
+
+bool IdentityManager_DB::AuthController_DB::storeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, const Credential &credential, std::string_view primaryHash)
+{
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    auto query = _parent->m_sqlConnector->qExecute(
+        "INSERT OR REPLACE INTO iam.accountDuressCredentials(f_accountUUID,f_AuthSlotId,hash,salt) "
+        "SELECT c.f_accountUUID,c.f_AuthSlotId,:hash,:salt FROM iam.accountCredentials c "
+        "JOIN iam.accounts a ON a.accountUUID=c.f_accountUUID AND a.isDeleted=0 AND a.isEnabled=1 AND a.isBlocked=0 "
+        "WHERE c.f_accountUUID=:uuid AND c.f_AuthSlotId=:slot AND c.hash=:primaryHash;",
+        {{":uuid", MAKE_VAR(STRING, uuid)}, {":slot", MAKE_VAR(UINT32, slot)}, {":hash", MAKE_VAR(STRING, credential.hash)},
+         {":primaryHash", MAKE_VAR(STRING, primaryHash)},
+         {":salt", MAKE_VAR(STRING, Core::Helpers::Encoders::toHex(credential.ssalt, 4))}});
+    const bool success = query && query->isSuccessful() && query->getAffectedRecords() == 1;
+    // Release the connector's query ownership before issuing the audit write.
+    query.reset();
+    if (success)
+    {
+        _parent->logSecurityEventOnAccountCredentials(uuid, slot, SecurityEventAction::UPDATE, "Emergency protection updated", uuid, client);
+    }
+    return success;
+}
+
+std::optional<bool> IdentityManager_DB::AuthController_DB::hasAccountDuressCredential(std::string_view uuid, uint32_t slot)
+{
+    std::shared_lock<std::shared_mutex> lock(_parent->m_mutex);
+    Abstract::UINT32 count;
+    if (!_parent->m_sqlConnector->qSelectSingleRow(
+        "SELECT COUNT(*) FROM iam.accountDuressCredentials WHERE f_accountUUID=:uuid AND f_AuthSlotId=:slot;",
+        {{":uuid", MAKE_VAR(STRING, uuid)}, {":slot", MAKE_VAR(UINT32, slot)}}, {&count}))
+    {
+        return std::nullopt;
+    }
+    return count.getValue() != 0;
+}
+
+bool IdentityManager_DB::AuthController_DB::removeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view expectedBinding)
+{
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
+    bool accountFound = false, slotFound = false;
+    const auto primary = retrieveAccountCredential(uuid, slot, &accountFound, &slotFound);
+    if (!accountFound || !slotFound || (!expectedBinding.empty() && credentialBinding(primary) != expectedBinding))
+    {
+        return false;
+    }
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    Transaction transaction(*_parent->m_sqlConnector);
+    // Another daemon may have reset this credential after the verified snapshot was read.
+    if (!transaction.isValid() || !_parent->m_sqlConnector->qSelectSingleRow(
+        "SELECT 1 FROM iam.accountCredentials WHERE f_accountUUID=:uuid AND f_AuthSlotId=:slot AND hash=:hash;",
+        {{":uuid", MAKE_VAR(STRING, uuid)}, {":slot", MAKE_VAR(UINT32, slot)}, {":hash", MAKE_VAR(STRING, primary.hash)}}, {}))
+    {
+        return false;
+    }
+    const bool removed = _parent->m_sqlConnector->qExecuteEx(
+        "DELETE FROM iam.accountDuressCredentials WHERE f_accountUUID=:uuid AND f_AuthSlotId=:slot;",
+        {{":uuid", MAKE_VAR(STRING, uuid)}, {":slot", MAKE_VAR(UINT32, slot)}});
+    if (!transaction.finalize(removed))
+    {
+        return false;
+    }
+    _parent->logSecurityEventOnAccountCredentials(uuid, slot, SecurityEventAction::UPDATE, "Emergency protection removed", uuid, client);
+    return true;
+}
+
+bool IdentityManager_DB::AuthController_DB::consumeAccountDuressCredential(const ClientDetails &client, std::string_view uuid, uint32_t slot, std::string_view hash)
+{
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    Transaction transaction(*_parent->m_sqlConnector);
+    if (!transaction.isValid())
+    {
+        return false;
+    }
+    auto query = _parent->m_sqlConnector->qExecute(
+        "DELETE FROM iam.accountDuressCredentials WHERE f_accountUUID=:uuid AND f_AuthSlotId=:slot AND hash=:hash;",
+        {{":uuid", MAKE_VAR(STRING, uuid)}, {":slot", MAKE_VAR(UINT32, slot)}, {":hash", MAKE_VAR(STRING, hash)}});
+    const bool consumed = query && query->isSuccessful() && query->getAffectedRecords() == 1;
+    // Both the following update and transaction finalization require releasing this query.
+    query.reset();
+    if (!consumed)
+    {
+        return transaction.finalize(false);
+    }
+    // This user-selected emergency action also applies to the last administrator.
+    auto *accounts = static_cast<Accounts_DB *>(_parent->accounts);
+    return transaction.finalize(accounts->_disableAccount(client, uuid, uuid, true, false));
 }
