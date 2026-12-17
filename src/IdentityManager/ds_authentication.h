@@ -5,6 +5,8 @@
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <boost/json/value.hpp>
 #include <cstdint>
+#include "pincrypto.h"
+#include <openssl/crypto.h>
 #include <optional>
 #include <string>
 
@@ -34,12 +36,13 @@ enum class HashFunction : uint8_t
     SHA512 = 2,
     SSHA256 = 3,
     SSHA512 = 4,
-    GAUTHTIME = 5
+    GAUTHTIME = 5,
+    PIN = 6
 };
 
 static inline std::optional<HashFunction> toHashFunction(const uint32_t &value)
 {
-    if (value >= 0 && value <= 5)
+    if (value >= 0 && value <= 6)
     {
         return static_cast<HashFunction>(value);
     }
@@ -112,11 +115,39 @@ struct AuthenticationSlotDetails
         return boost::json::object{
             {"description",                description},
             {"defaultExpirationSeconds",   defaultExpirationSeconds},
-            {"strengthJSONValidator",      strengthJSONValidator},
+            {"strengthJSONValidator",      credentialValidationSettings()},
             {"totp2FAStepsToleranceWindow", totp2FAStepsToleranceWindow},
             {"canSkipWhenExpired",         canSkipWhenExpired},
             {"passwordFunction",           passwordFunctionValue},
+            {"pinMinLength", pinMinimumLength()},
+            {"pinMaxLength", pinMaximumLength()},
+            {"scrambledKeypad", PinCrypto::publicSettings().get<bool>("scrambledKeypad")},
         };
+    }
+
+    /** @brief Resolve the PIN minimum from this slot, falling back to four digits. */
+    [[nodiscard]] unsigned pinMinimumLength() const
+    {
+        return Mantids30::DataFormat::JSON::ASUINT(strengthJSONValidator, "minLength", PinCrypto::publicSettings().get<unsigned>("minLength"));
+    }
+    /** @brief Resolve the PIN maximum from this slot, falling back to four digits. */
+    [[nodiscard]] unsigned pinMaximumLength() const
+    {
+        return Mantids30::DataFormat::JSON::ASUINT(strengthJSONValidator, "maxLength", PinCrypto::publicSettings().get<unsigned>("maxLength"));
+    }
+    /** @brief Reject inconsistent or unsupported PIN length bounds before persisting a slot. */
+    [[nodiscard]] bool hasValidPINLengthLimits() const
+    {
+        return pinMinimumLength() >= 4 && pinMaximumLength() >= pinMinimumLength() && pinMaximumLength() <= 128;
+    }
+    /** @brief Persist only length settings for PIN slots, removing password-strength rules. */
+    [[nodiscard]] boost::json::value credentialValidationSettings() const
+    {
+        if (passwordFunction == HashFunction::PIN)
+        {
+            return boost::json::object{{"minLength", pinMinimumLength()}, {"maxLength", pinMaximumLength()}};
+        }
+        return strengthJSONValidator;
     }
 
     [[nodiscard]] bool isCompatible(const AuthenticationSlotDetails &x) const { return x.passwordFunction == passwordFunction; }
@@ -145,6 +176,9 @@ struct AuthenticationSlotDetails
 
 struct Credential
 {
+    /** @brief Erase transient PIN input when a credential leaves scope. */
+    ~Credential() { OPENSSL_cleanse(pendingPIN.data(), pendingPIN.size()); }
+    std::string pendingPIN; ///< Input only; never serialized or persisted.
     static Credential createFromJSON(const boost::json::value &j)
     {
         Credential c;
@@ -160,6 +194,12 @@ struct Credential
         lastChange = static_cast<time_t>(Mantids30::DataFormat::JSON::ASINT64(j, "lastChange", 0));
         expirationTimestamp = static_cast<time_t>(Mantids30::DataFormat::JSON::ASINT64(j, "expirationTimestamp", 0));
         hash = Mantids30::DataFormat::JSON::ASSTRING(j, "hash", "");
+        if (slotDetails.passwordFunction == HashFunction::PIN)
+        {
+            pendingPIN = hash;
+            OPENSSL_cleanse(hash.data(), hash.size());
+            hash.clear();
+        }
         Mantids30::Core::Helpers::Encoders::fromHex(Mantids30::DataFormat::JSON::ASSTRING(j, "ssalt", "FFFFFFFF"), ssalt, 4);
     }
 
@@ -191,6 +231,8 @@ struct Credential
     {
         Credential credPubData = *this;
         credPubData.hash = "";
+        OPENSSL_cleanse(credPubData.pendingPIN.data(), credPubData.pendingPIN.size());
+        credPubData.pendingPIN.clear();
         credPubData.currentAuthPolicy = authPolicy;
         return credPubData;
     }

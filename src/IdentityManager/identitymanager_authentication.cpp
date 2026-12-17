@@ -87,9 +87,11 @@ AuthenticationResult IdentityManager::AuthController::authenticateCredential(con
                                                                              // Extras...
                                                                              std::shared_ptr<TransientAuthenticationContext> authContext)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     AuthenticationResult authResult = AuthenticationResult::INVALID_ACCOUNT;
     bool accountFound = false, authSlotFound = false;
     Credential pStoredCredentialData;
+    bool needsRehash = false;
 
     // If something changes in between,
     {
@@ -168,11 +170,20 @@ AuthenticationResult IdentityManager::AuthController::authenticateCredential(con
             }
             else
             {
-                authResult = validateStoredCredential(accountUUID, pStoredCredentialData, incomingPassword, challengeSalt, authMode);
+                authResult = validateStoredCredential(accountUUID, pStoredCredentialData, incomingPassword, challengeSalt, authMode, &needsRehash);
             }
         }
     }
 
+    // Rehashing preserves expiry, reset requirements and existing failure counters.
+    if (IS_CREDENTIAL_AUTHENTICATED(authResult) && needsRehash)
+    {
+        const auto replacement = PinCrypto::create(accountUUID, incomingPassword, pStoredCredentialData.slotDetails.pinMinimumLength(), pStoredCredentialData.slotDetails.pinMaximumLength());
+        if (replacement.empty() || !replaceCredentialHash(accountUUID, slotId, pStoredCredentialData.hash, replacement))
+        {
+            authResult = AuthenticationResult::INTERNAL_ERROR;
+        }
+    }
     updateCredentialAuthStatus(authResult, accountUUID, pStoredCredentialData, slotId, clientDetails);
 
     return authResult;
@@ -417,6 +428,12 @@ Credential IdentityManager::AuthController::createNewCredential(const uint32_t &
             result.hash = Core::Helpers::Crypto::calcSSHA512(passwordInput, result.ssalt);
         }
         break;
+        case HashFunction::PIN:
+            if (PinCrypto::valid(passwordInput, result.slotDetails.pinMinimumLength(), result.slotDetails.pinMaximumLength()))
+            {
+                result.pendingPIN = passwordInput;
+            }
+            break;
         case HashFunction::GAUTHTIME:
             result.hash = passwordInput;
         }

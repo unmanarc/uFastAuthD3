@@ -33,8 +33,12 @@ void CredentialValidator::cleanupExpiredTokens(void *asv)
 }
 
 AuthenticationResult CredentialValidator::validateStoredCredential(std::string_view accountUUID, const Credential &storedCredential, std::string_view passwordInput, std::string_view challengeSalt,
-                                                                   Mode authMode)
+                                                                   Mode authMode, bool *needsRehash)
 {
+    if (needsRehash)
+    {
+        *needsRehash = false;
+    }
     AuthenticationResult result = AuthenticationResult::NOT_IMPLEMENTED;
     //  bool saltedHash = false;
     std::string toCompare;
@@ -73,6 +77,17 @@ AuthenticationResult CredentialValidator::validateStoredCredential(std::string_v
         //saltedHash = true;
     }
     break;
+    case HashFunction::PIN:
+    {
+        bool credentialNeedsRehash = false;
+        result = authMode == Mode::PLAIN && PinCrypto::verify(accountUUID, passwordInput, storedCredential.hash, credentialNeedsRehash, storedCredential.slotDetails.pinMinimumLength(), storedCredential.slotDetails.pinMaximumLength())
+            ? AuthenticationResult::AUTHENTICATED : AuthenticationResult::AUTHENTICATION_FAILED;
+        if (needsRehash && result == AuthenticationResult::AUTHENTICATED)
+        {
+            *needsRehash = credentialNeedsRehash;
+        }
+        goto skipAuthMode;
+    }
     case HashFunction::GAUTHTIME:
         result = validateGAuth(std::string(accountUUID), storedCredential.hash, std::string(passwordInput)); // GAuth Time Based Token comparisson (seed,token)
         goto skipAuthMode;

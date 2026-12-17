@@ -154,10 +154,11 @@ protected:
      * @param passwordInput The input password to use for validation.
      * @param challengeSalt The challenge salt to use for validation.
      * @param authMode The mode to use for authentication.
+     * @param needsRehash Optional signal that successful verification requires a hash update.
      * @return A reason indicating whether the stored credential was valid or not.
      */
     [[nodiscard]] AuthenticationResult validateStoredCredential(std::string_view accountUUID, const Credential &storedCredential, std::string_view passwordInput, std::string_view challengeSalt,
-                                                                Mode authMode);
+                                                                Mode authMode, bool *needsRehash = nullptr);
 
 private:
     /**

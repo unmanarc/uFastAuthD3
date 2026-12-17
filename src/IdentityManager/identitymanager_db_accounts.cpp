@@ -184,11 +184,16 @@ CreateAccountResult IdentityManager_DB::Accounts_DB::createAccount(time_t expira
     }
 
     // Initial passwords participate in the same transaction as profile uniqueness checks.
-    for (const auto &[slotId, credential] : initialCredentials)
+    for (const auto &[slotId, initialCredential] : initialCredentials)
     {
         if (!r)
         {
             break;
+        }
+        Credential credential = initialCredential;
+        if (credential.slotDetails.passwordFunction == HashFunction::PIN)
+        {
+            credential.hash = PinCrypto::create(accountUUID, credential.pendingPIN, credential.slotDetails.pinMinimumLength(), credential.slotDetails.pinMaximumLength());
         }
         Abstract::UINT32 function;
         r = credential.slotDetails.passwordFunction.has_value() && !credential.hash.empty() &&

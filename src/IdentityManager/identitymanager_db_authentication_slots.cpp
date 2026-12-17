@@ -17,6 +17,10 @@ using namespace Mantids30;
 
 std::optional<uint32_t> IdentityManager_DB::AuthController_DB::createAuthenticationSlot(const ClientDetails &clientDetails, std::string_view performedBy, const AuthenticationSlotDetails &details)
 {
+    if (details.passwordFunction == HashFunction::PIN && !details.hasValidPINLengthLimits())
+    {
+        return std::nullopt;
+    }
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     uint32_t newSlotId = 0;
@@ -29,7 +33,7 @@ std::optional<uint32_t> IdentityManager_DB::AuthController_DB::createAuthenticat
                 {":function", MAKE_VAR(UINT32, details.passwordFunction.has_value() ? static_cast<uint8_t>(details.passwordFunction.value()) : 500)},
                 {":defaultExpirationSeconds", MAKE_VAR(UINT32, details.defaultExpirationSeconds)},
                 {":totp2FAStepsToleranceWindow", MAKE_VAR(UINT32, details.totp2FAStepsToleranceWindow)},
-                {":strengthJSONValidator", MAKE_VAR(STRING, DataFormat::JSON::toString(details.strengthJSONValidator))},
+                {":strengthJSONValidator", MAKE_VAR(STRING, DataFormat::JSON::toString(details.credentialValidationSettings()))},
                 {":canSkipWhenExpired", MAKE_VAR(BOOL, details.canSkipWhenExpired)},
             });
         if (!i || !i->isSuccessful())
@@ -62,8 +66,19 @@ bool IdentityManager_DB::AuthController_DB::removeAuthenticationSlot(const Clien
 bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotDetails(const ClientDetails &clientDetails, std::string_view performedBy, const uint32_t &slotId,
                                                                             const AuthenticationSlotDetails &details)
 {
+    const auto slots = listAllAuthenticationSlots();
+    const auto existing = slots.find(slotId);
+    if (existing == slots.end())
+    {
+        return false;
+    }
+    AuthenticationSlotDetails settings = details;
+    settings.passwordFunction = existing->second.passwordFunction;
+    if (settings.passwordFunction == HashFunction::PIN && !settings.hasValidPINLengthLimits())
+    {
+        return false;
+    }
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
-
     // Update...
     bool success = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.authenticationSlots SET "
                                                        "`description` = :description, "
@@ -77,7 +92,7 @@ bool IdentityManager_DB::AuthController_DB::updateAuthenticationSlotDetails(cons
                                                         {":defaultExpirationSeconds", MAKE_VAR(UINT32, details.defaultExpirationSeconds)},
                                                         {":canSkipWhenExpired", MAKE_VAR(BOOL, details.canSkipWhenExpired)},
                                                         {":totp2FAStepsToleranceWindow", MAKE_VAR(UINT32, details.totp2FAStepsToleranceWindow)},
-                                                        {":strengthJSONValidator", MAKE_VAR(STRING, DataFormat::JSON::toString(details.strengthJSONValidator))}});
+                                                        {":strengthJSONValidator", MAKE_VAR(STRING, DataFormat::JSON::toString(settings.credentialValidationSettings()))}});
 
     if (success)
     {

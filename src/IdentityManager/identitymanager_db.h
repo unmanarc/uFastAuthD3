@@ -328,6 +328,8 @@ public:
                                        std::string_view ssalt) override;
         bool setAccountCredentialMustChange(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId, bool mustChange) override;
         bool setAccountCredentialLockedStatus(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId, bool isLocked) override;
+        /** @brief Conditionally replace a credential hash while preserving its lifecycle state. */
+        bool replaceCredentialHash(std::string_view uuid, uint32_t slot, std::string_view previous, std::string_view replacement) override;
         bool removeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId) override;
 
         void insertAccountAuthCredentialSlotLog(std::string_view accountUUID, uint32_t slotId, const ClientDetails &clientDetails, int logStatus) override;

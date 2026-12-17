@@ -358,6 +358,9 @@ public:
                                         const ClientDetails &clientDetails);
 
     protected:
+        std::recursive_mutex m_credentialMutex; ///< Serialize verification, status changes and credential replacement.
+        /** @brief Replace a credential hash without altering slot policy state. */
+        virtual bool replaceCredentialHash(std::string_view uuid, uint32_t slot, std::string_view previous, std::string_view replacement) = 0;
         AuthenticationPolicy m_authenticationPolicy;
         virtual Credential retrieveAccountCredential(std::string_view accountUUID, const uint32_t &slotId, bool *accountFound, bool *authSlotFound) = 0;
 

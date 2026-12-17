@@ -267,6 +267,7 @@ bool IdentityManager_DB::AuthController_DB::doesCredentialSlotExistOnAccount(std
 bool IdentityManager_DB::AuthController_DB::changeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, Credential passwordData,
                                                                     uint32_t slotId)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     std::map<uint32_t, AuthenticationSlotDetails> authSlots = listAllAuthenticationSlots();
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
@@ -280,6 +281,14 @@ bool IdentityManager_DB::AuthController_DB::changeAccountCredential(const Client
         return false;
     }
 
+    if (authSlots[slotId].passwordFunction == HashFunction::PIN)
+    {
+        passwordData.hash = PinCrypto::create(accountUUID, passwordData.pendingPIN, authSlots[slotId].pinMinimumLength(), authSlots[slotId].pinMaximumLength());
+        if (passwordData.hash.empty())
+        {
+            return false;
+        }
+    }
     if (passwordData.expirationTimestamp == 1)
     {
         if (authSlots[slotId].defaultExpirationSeconds == 0)
@@ -317,6 +326,7 @@ bool IdentityManager_DB::AuthController_DB::changeAccountCredential(const Client
 bool IdentityManager_DB::AuthController_DB::activateAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId,
                                                                       std::string_view hash, std::string_view ssalt)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     std::map<uint32_t, AuthenticationSlotDetails> authSlots = listAllAuthenticationSlots();
     // Validate slot exists
     if (authSlots.find(slotId) == authSlots.end())
@@ -342,6 +352,16 @@ bool IdentityManager_DB::AuthController_DB::activateAccountCredential(const Clie
         return false;
     }
 
+    std::string pinRecord;
+    if (authSlots[slotId].passwordFunction == HashFunction::PIN)
+    {
+        pinRecord = PinCrypto::create(accountUUID, hash, authSlots[slotId].pinMinimumLength(), authSlots[slotId].pinMaximumLength());
+        if (pinRecord.empty())
+        {
+            return false;
+        }
+        hash = pinRecord;
+    }
     // Insert the new activated credential (no DELETE needed)
     time_t expiration = 0;
     if (authSlots[slotId].defaultExpirationSeconds > 0)
@@ -369,6 +389,7 @@ bool IdentityManager_DB::AuthController_DB::activateAccountCredential(const Clie
 
 bool IdentityManager_DB::AuthController_DB::removeAccountCredential(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     bool success = _parent->m_sqlConnector->qExecuteEx("DELETE FROM iam.accountCredentials WHERE `f_accountUUID` = :accountUUID and `f_AuthSlotId` = :slotId",
                                                        {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":slotId", MAKE_VAR(UINT32, slotId)}});
 
@@ -382,6 +403,7 @@ bool IdentityManager_DB::AuthController_DB::removeAccountCredential(const Client
 
 bool IdentityManager_DB::AuthController_DB::setAccountCredentialMustChange(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId, bool mustChange)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     bool success = _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountCredentials SET `mustChange` = :mustChange "
@@ -399,6 +421,7 @@ bool IdentityManager_DB::AuthController_DB::setAccountCredentialMustChange(const
 
 bool IdentityManager_DB::AuthController_DB::setAccountCredentialLockedStatus(const ClientDetails &clientDetails, std::string_view performedBy, std::string_view accountUUID, uint32_t slotId, bool isLocked)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
 
     bool success;
@@ -424,6 +447,7 @@ bool IdentityManager_DB::AuthController_DB::setAccountCredentialLockedStatus(con
 
 void IdentityManager_DB::AuthController_DB::resetBadAttemptsOnAccountCredential(std::string_view accountUUID, const uint32_t &slotId)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
     _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountCredentials SET `badAttempts`='0' WHERE `f_accountUUID`=:accountUUID and `f_AuthSlotId`=:slotId;",
                                         {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":slotId", MAKE_VAR(UINT32, slotId)}});
@@ -431,6 +455,7 @@ void IdentityManager_DB::AuthController_DB::resetBadAttemptsOnAccountCredential(
 
 void IdentityManager_DB::AuthController_DB::incrementBadAttemptsOnAccountCredential(std::string_view accountUUID, const uint32_t &slotId)
 {
+    std::lock_guard<std::recursive_mutex> credentialLock(m_credentialMutex);
     std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
     _parent->m_sqlConnector->qExecuteEx("UPDATE iam.accountCredentials SET `badAttempts`=`badAttempts`+1  WHERE `f_accountUUID`=:accountUUID and `f_AuthSlotId`=:slotId;",
                                         {{":accountUUID", MAKE_VAR(STRING, accountUUID)}, {":slotId", MAKE_VAR(UINT32, slotId)}});
@@ -450,4 +475,14 @@ void IdentityManager_DB::AuthController_DB::insertAccountAuthCredentialSlotLog(s
          {":logUserAgent", MAKE_VAR(STRING, clientDetails.userAgent)},
          {":logExtraData", MAKE_VAR(STRING, clientDetails.extraData)},
          {":logStatus", MAKE_VAR(INT32, logStatus)}});
+}
+
+bool IdentityManager_DB::AuthController_DB::replaceCredentialHash(std::string_view uuid, uint32_t slot, std::string_view previous, std::string_view replacement)
+{
+    std::unique_lock<std::shared_mutex> lock(_parent->m_mutex);
+    const auto query = _parent->m_sqlConnector->qExecute(
+        "UPDATE iam.accountCredentials SET hash=:replacement WHERE f_accountUUID=:uuid AND f_AuthSlotId=:slot AND hash=:previous;",
+        {{":replacement", MAKE_VAR(STRING, replacement)}, {":uuid", MAKE_VAR(STRING, uuid)},
+         {":slot", MAKE_VAR(UINT32, slot)}, {":previous", MAKE_VAR(STRING, previous)}});
+    return query && query->isSuccessful() && query->getAffectedRecords() == 1;
 }
