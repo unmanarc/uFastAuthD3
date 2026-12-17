@@ -4,6 +4,7 @@
 #include "Web/LoginPortal/registrationpolicy.h"
 #include <Mantids30/Core/Helpers/totp.h>
 #include <thread>
+#include <atomic>
 #include <chrono>
 #include "Web/SessionAuthHandler/websessionauthhandler_endpoints.h"
 #include "Web/UserPortal/userportal_endpoints.h"
@@ -14,6 +15,7 @@
 
 #include <Mantids30/DB/SQLite3/sqlconnector_sqlite3.h>
 #include <Mantids30/Core/Memory/a_datetime.h>
+#include <Mantids30/Core/Memory/a_uint32.h>
 #include <iostream>
 #include <algorithm>
 #include <stdexcept>
@@ -2078,6 +2080,316 @@ static void testAdminAccountRequiredFields(Fixture &f)
         "Required admin details were not persisted");
 }
 
+/** @brief Generate persistent OS keys once, including concurrent starts and unsafe-file rejection. */
+static void testPINKeyInitialization()
+{
+    const auto directory = std::filesystem::path("/tmp") / ("ufastauthd3-pin-init-" + Core::Helpers::Random::createUUIDv4());
+    const auto path = directory / "private" / "v1.key";
+    boost::property_tree::ptree config;
+    config.put("activeKeyId", "v1");
+    config.put("keys.v1", path.string());
+    config.put("keys.old", (directory / "old.key").string());
+    config.put("memoryKiB", 19456);
+    config.put("iterations", 2);
+    PinCrypto::configure(config);
+    std::atomic<unsigned> initialized{0};
+    std::vector<std::thread> threads;
+    for (unsigned i = 0; i < 8; ++i)
+    {
+        threads.emplace_back([&] {
+            if (PinCrypto::ensureActiveKey())
+            {
+                ++initialized;
+            }
+        });
+    }
+    for (auto &thread : threads)
+    {
+        thread.join();
+    }
+    require(initialized == 8, "Concurrent starts initialize one complete PIN key");
+    require(std::filesystem::file_size(path) == 32 && !std::filesystem::exists(directory / "old.key"),
+        "Create exactly 256 bits for the active key only");
+    struct stat info{};
+    require(stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600, "Generated PIN key permissions");
+    require(stat(path.parent_path().c_str(), &info) == 0 && (info.st_mode & 0777) == 0700, "Generated PIN key directory permissions");
+    const auto record = PinCrypto::create("user-uuid", "0007");
+    require(!record.empty(), "Generated OS key supports PIN creation");
+    require(PinCrypto::ensureActiveKey(), "Existing PIN key survives initialization");
+    bool needsRehash = false;
+    require(PinCrypto::verify("user-uuid", "0007", record, needsRehash), "Restart preserves the existing key bytes");
+    chmod(path.c_str(), 0644);
+    require(!PinCrypto::ensureActiveKey() && stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0644,
+        "Unsafe existing key is rejected without permission changes");
+    chmod(path.c_str(), 0600);
+    require(PinCrypto::verify("user-uuid", "0007", record, needsRehash), "Unsafe-file rejection never overwrites an existing key");
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << "bad";
+    }
+    require(!PinCrypto::ensureActiveKey() && std::filesystem::file_size(path) == 3, "Malformed existing key is never replaced");
+    std::filesystem::remove(path);
+#ifndef WIN32
+    std::filesystem::create_symlink(directory / "missing-target", path);
+    require(!PinCrypto::ensureActiveKey() && !std::filesystem::exists(directory / "missing-target"), "Reject dangling key symlinks");
+    std::filesystem::remove(path);
+#endif
+    config.put("memoryKiB", "invalid");
+    PinCrypto::configure(config);
+    require(!PinCrypto::ensureActiveKey() && !std::filesystem::exists(path), "Invalid KDF settings cannot initialize a key");
+    config.put("memoryKiB", 19456);
+    config.put("activeKeyId", "../invalid");
+    PinCrypto::configure(config);
+    require(!PinCrypto::ensureActiveKey(), "Invalid key identifier cannot initialize a file");
+    PinCrypto::configure({});
+    require(!PinCrypto::ensureActiveKey(), "Unconfigured key path fails securely");
+    std::filesystem::remove_all(directory);
+}
+
+/** @brief Reject insecure PIN requests before authentication and allow the same operations over HTTPS. */
+static void testPINTransport(Fixture &f)
+{
+    auto *controller = f.identity->authController;
+    const auto slot = controller->createAuthenticationSlot(f.client, "user-uuid",
+        AuthenticationSlotDetails("Transport PIN", HashFunction::PIN, boost::json::object{}, 0, 0, false));
+    require(slot.has_value() && controller->activateAccountCredential(f.client, "user-uuid", "user-uuid", *slot, "0007", ""),
+        "Activate transport test PIN");
+
+    HTTPv1_Base::Request http;
+    JWT::Token actor;
+    actor.setSubject("user-uuid");
+    actor.setClaim("app", "A");
+    boost::json::value input = boost::json::object{{"slotId", *slot}, {"verification", "9999"},
+        {"details", boost::json::object{{"operation", "changeCredential"}}}};
+    RequestContext request;
+    request.clientRequest = &http;
+    request.jwtToken = &actor;
+    request.inputJSON = &input;
+    request.jwtSigner = f.jwt;
+    request.jwtValidator = f.jwt;
+
+    // Transport rejection must not issue challenge cookies, delete credentials or count guesses.
+    auto challenge = UserPortal_Endpoints::createChallengeToken(nullptr, request, f.client);
+    require(challenge.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST && challenge.cookiesMap.empty() &&
+        DataFormat::JSON::ASSTRING(*challenge.responseJSON(), "error", "") == "https_required",
+        "Current PIN verification requires HTTPS");
+    auto deletion = UserPortal_Endpoints::removeCredential(nullptr, request, f.client);
+    require(deletion.getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST &&
+        DataFormat::JSON::ASSTRING(*deletion.responseJSON(), "error", "") == "https_required" &&
+        controller->doesCredentialSlotExistOnAccount("user-uuid", *slot), "HTTP cannot remove a PIN credential");
+    require(controller->getAccountCredentialPublicData("user-uuid", *slot).badAttempts == 0,
+        "HTTP PIN requests do not alter failure counters");
+
+    http.networkClientInfo.setClientInformation("127.0.0.1", true, "");
+    input.as_object()["verification"] = "0007";
+    challenge = UserPortal_Endpoints::createChallengeToken(nullptr, request, f.client);
+    require(!challenge.hasError() && challenge.cookiesMap.count("ChallengeToken") == 1,
+        "HTTPS current PIN verification issues a challenge");
+    require(!UserPortal_Endpoints::removeCredential(nullptr, request, f.client).hasError() &&
+        !controller->doesCredentialSlotExistOnAccount("user-uuid", *slot), "HTTPS can remove a verified PIN credential");
+    require(controller->removeAuthenticationSlot(f.client, "user-uuid", *slot), "Remove transport test slot");
+}
+
+/** @brief Exercise PIN records through real SQLite credentials, policy checks and concurrent operations. */
+static void testPIN(Fixture &f)
+{
+    const std::string path = "/tmp/ufastauthd3-pin-test-" + Core::Helpers::Random::createUUIDv4();
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << std::string(32, 'K');
+    }
+    chmod(path.c_str(), 0600);
+    boost::property_tree::ptree config;
+    config.put("keys.v1", path);
+    config.put("keys.v2", path);
+    config.put("activeKeyId", "v1");
+    config.put("memoryKiB", 19456);
+    config.put("iterations", 2);
+    PinCrypto::configure(config);
+    require(PinCrypto::valid("0007") && PinCrypto::valid("000000007", 4, 12) && !PinCrypto::valid("123") && !PinCrypto::valid("12a4"), "PIN digit and length validation");
+    const auto record = PinCrypto::create("user-uuid", "0007");
+    require(!record.empty() && record != PinCrypto::create("user-uuid", "0007"), "Independent PIN salts");
+    bool needsRehash = false;
+    // Independent Python HMAC + reference libargon2 vector checks byte framing and binary KDF input.
+    const std::string reference = R"({"v":1,"key":"v1","m":19456,"t":2,"p":1,"salt":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","hash":"5703ffd4c355ec86e868d532b12791d47027af514bfad953532ab4826c526d04"})";
+    require(PinCrypto::verify("user-uuid", "0007", reference, needsRehash), "Reference HMAC/Argon2id construction vector");
+    require(PinCrypto::verify("user-uuid", "0007", record, needsRehash) && !needsRehash, "Leading-zero PIN verification");
+    require(!PinCrypto::verify("other-uuid", "0007", record, needsRehash) && !PinCrypto::verify("user-uuid", "0008", record, needsRehash), "UUID and PIN binding");
+    for (const auto malformed : {"{}", "null", "{\"v\":true}", "{\"v\":999999999999999999999999}"})
+    {
+        require(!PinCrypto::verify("user-uuid", "0007", malformed, needsRehash), "Malformed PIN record rejected");
+    }
+    config.put("activeKeyId", "v2");
+    PinCrypto::configure(config);
+    require(PinCrypto::verify("user-uuid", "0007", record, needsRehash) && needsRehash, "Old key retained during rotation");
+    config.put("keys.v1", "/missing/pin-secret");
+    PinCrypto::configure(config);
+    require(!PinCrypto::verify("user-uuid", "0007", record, needsRehash), "Unavailable historical key fails closed");
+    config.put("keys.v1", path);
+    config.put("activeKeyId", "v1");
+    PinCrypto::configure(config);
+    chmod(path.c_str(), 0644);
+    require(PinCrypto::create("user-uuid", "0007").empty(), "Unprotected pepper rejected");
+    chmod(path.c_str(), 0600);
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << std::string(32, 'X');
+    }
+    require(!PinCrypto::verify("user-uuid", "0007", record, needsRehash), "Incorrect pepper rejected");
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << std::string(32, 'K');
+    }
+    f.exec("INSERT INTO iam.authenticationSlots(slotId,description,function,strengthJSONValidator) VALUES(61,'PIN',6,'{}')");
+    auto *controller = f.identity->authController;
+    const auto credential = controller->createNewCredential(61, "0007", false);
+    require(credential.hash.empty() && !credential.pendingPIN.empty(), "PIN creation defers hashing until UUID is known");
+    require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", credential, 61), "Assign PIN");
+    testPINTransport(f);
+    // PIN is a repeatable slot type, with ordinary independent slot lifecycle settings.
+    const auto secondPINSlot = controller->createAuthenticationSlot(f.client, "user-uuid",
+        AuthenticationSlotDetails("Second PIN", HashFunction::PIN, boost::json::object{}, 3600, 0, false));
+    require(secondPINSlot.has_value() && *secondPINSlot != 61, "Create another slot of the same PIN type");
+    const auto secondCredential = controller->createNewCredential(*secondPINSlot, "0082", false);
+    require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", secondCredential, *secondPINSlot),
+        "Store a second PIN using existing credential management");
+    // PIN slot validation contains only length bounds, independently of password strength rules.
+    PinCrypto::configure(config);
+    AuthenticationSlotDetails rangedPIN("PIN 6 to 8", HashFunction::PIN,
+        boost::json::object{{"minLength", 6}, {"maxLength", 8}, {"enabled", true}, {"requireUppercase", true},
+            {"requireSpecial", true}, {"disallowSequential", true}}, 0, 0, false);
+    const auto rangedSlot = controller->createAuthenticationSlot(f.client, "user-uuid", rangedPIN);
+    require(rangedSlot.has_value(), "Create a PIN slot with a 6 to 8 digit range");
+    auto storedPINSettings = controller->listAllAuthenticationSlots().at(*rangedSlot);
+    require(storedPINSettings.strengthJSONValidator.as_object().size() == 2 &&
+        storedPINSettings.pinMinimumLength() == 6 && storedPINSettings.pinMaximumLength() == 8,
+        "PIN slots persist only minimum and maximum length");
+    for (const auto pin : {"000007", "0000007", "00000007"})
+    {
+        const auto validCredential = controller->createNewCredential(*rangedSlot, pin, false);
+        require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", validCredential, *rangedSlot) &&
+            controller->authenticateCredential(f.client, "user-uuid", pin, *rangedSlot) == AuthenticationResult::AUTHENTICATED,
+            "PIN length range overrides defaults without password complexity validation");
+    }
+    for (const auto pin : {"00007", "000000007", "Abcd12", "12345!"})
+    {
+        const auto invalidCredential = controller->createNewCredential(*rangedSlot, pin, false);
+        require(!controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", invalidCredential, *rangedSlot),
+            "Reject PINs outside the slot length range or containing nondigits");
+    }
+    rangedPIN.strengthJSONValidator = boost::json::object{{"minLength", 8}, {"maxLength", 6}};
+    require(!controller->createAuthenticationSlot(f.client, "user-uuid", rangedPIN), "Reject inverted PIN limits");
+    require(!controller->updateAuthenticationSlotDetails(f.client, "user-uuid", *rangedSlot, rangedPIN), "Reject invalid PIN limit updates");
+    rangedPIN.strengthJSONValidator = boost::json::object{{"minLength", 7}, {"maxLength", 8}};
+    require(controller->updateAuthenticationSlotDetails(f.client, "user-uuid", *rangedSlot, rangedPIN) &&
+        controller->listAllAuthenticationSlots().at(*rangedSlot).pinMinimumLength() == 7,
+        "Update the existing slot's PIN length limits");
+    PinCrypto::configure(config);
+    const auto secondPINData = controller->getAccountCredentialPublicData("user-uuid", *secondPINSlot);
+    require(secondPINData.expirationTimestamp >= time(nullptr) + 3595 &&
+        controller->getAccountCredentialPublicData("user-uuid", 61).expirationTimestamp == 0,
+        "Each PIN credential inherits its own slot expiration");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0082", *secondPINSlot) == AuthenticationResult::AUTHENTICATED,
+        "One account authenticates a second PIN credential");
+    require(f.identity->initializeDatabase(), "Idempotent legacy schema migration with PIN records");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::AUTHENTICATED, "Authenticate assigned PIN");
+    // The regular login continuation must still demand every required factor.
+    f.exec("INSERT INTO iam.authenticationSchemeUsedSlots(f_schemeId,f_slotId,orderPriority,optional) VALUES(1,61,1,0)");
+    boost::json::value embeddedInput = boost::json::object{
+        {"accountName", "alice"}, {"app", "A"}, {"schemeId", 1},
+        {"credentials", boost::json::array{boost::json::object{{"slotId", 1}, {"value", "incorrect"}},
+            boost::json::object{{"slotId", 61}, {"value", "0007"}}}}};
+    require(f.call(Method::_POST, "embedToken", embeddedInput).getHTTPResponseCode() == Status::Code::S_400_BAD_REQUEST &&
+        controller->getAccountCredentialPublicData("user-uuid", 1).badAttempts == 0,
+        "Embedded PIN authentication rejects HTTP before verifying earlier factors");
+    embeddedInput.as_object().at("credentials").as_array().front().as_object()["value"] = "secret";
+    require(!f.call(Method::_POST, "embedToken", embeddedInput, "", "127.0.0.1").hasError(),
+        "Embedded PIN authentication succeeds over HTTPS");
+    auto firstFactor = f.authorize();
+    require(!firstFactor.hasError() && !Fixture::hasLoginCookie(firstFactor), "Password cannot skip required PIN");
+    const boost::json::object pinInput{{"accountName", "alice"}, {"app", "A"}, {"schemeId", 1}, {"currentSlotId", 61}, {"password", "0007"}};
+    auto insecurePIN = f.call(Method::_POST, "authorize", pinInput, Fixture::transient(firstFactor));
+    require(insecurePIN.hasError(), "PIN authentication rejects HTTP");
+    auto secondFactor = f.call(Method::_POST, "authorize", pinInput, Fixture::transient(firstFactor), "127.0.0.1");
+    require(!secondFactor.hasError() && Fixture::hasLoginCookie(secondFactor), "PIN completes existing MFA policy");
+    f.exec("DELETE FROM iam.authenticationSchemeUsedSlots WHERE f_schemeId=1 AND f_slotId=61");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0008", 61) == AuthenticationResult::AUTHENTICATION_FAILED, "Incorrect PIN");
+    require(controller->getAccountCredentialPublicData("user-uuid", 61).badAttempts == 1, "Existing PIN failure counter");
+    require(controller->setAccountCredentialLockedStatus(f.client, "user-uuid", "user-uuid", 61, true), "Lock PIN");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::LOCKED_CREDENTIAL, "Respect indefinite credential lock");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0082", *secondPINSlot) == AuthenticationResult::AUTHENTICATED &&
+        controller->getAccountCredentialPublicData("user-uuid", *secondPINSlot).badAttempts == 0,
+        "Locking or failing one PIN credential does not change another slot");
+    require(controller->setAccountCredentialLockedStatus(f.client, "user-uuid", "user-uuid", 61, false), "Unlock PIN");
+    config.put("activeKeyId", "v2");
+    PinCrypto::configure(config);
+    require(controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::AUTHENTICATED, "Rotate key during authentication");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0082", *secondPINSlot) == AuthenticationResult::AUTHENTICATED &&
+        controller->getAccountCredentialPublicData("user-uuid", *secondPINSlot).expirationTimestamp == secondPINData.expirationTimestamp,
+        "Each PIN slot rotates independently without changing expiration");
+    config.put("keys.v1", "/missing/retired-secret");
+    PinCrypto::configure(config);
+    require(controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::AUTHENTICATED, "Rotated record no longer requires retired key");
+    std::atomic<unsigned> successes{0};
+    std::vector<std::thread> threads;
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        threads.emplace_back([&] {
+            if (controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::AUTHENTICATED)
+            {
+                ++successes;
+            }
+        });
+    }
+    for (auto &thread : threads)
+    {
+        thread.join();
+    }
+    require(successes == 4, "Concurrent PIN authentication");
+    const auto replacement = controller->createNewCredential(61, "0029", true);
+    std::thread attempt([&] { controller->authenticateCredential(f.client, "user-uuid", "0007", 61); });
+    require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", replacement, 61), "Concurrent PIN replacement");
+    attempt.join();
+    require(controller->authenticateCredential(f.client, "user-uuid", "0007", 61) == AuthenticationResult::AUTHENTICATION_FAILED, "Replacement cannot be overwritten by authentication");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0029", 61) == AuthenticationResult::MUST_CHANGE_CREDENTIAL, "PIN reset requirement preserved");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0029", 61, Mode::CHALLENGE) == AuthenticationResult::AUTHENTICATION_FAILED, "Reject password challenge mode for PIN");
+    const auto publicCredential = controller->getAccountCredentialPublicData("user-uuid", 61);
+    require(publicCredential.hash.empty() && publicCredential.pendingPIN.empty(), "No PIN record in public data");
+    require(controller->removeAccountCredential(f.client, "user-uuid", "user-uuid", 61), "Revoke PIN");
+    require(!controller->doesCredentialSlotExistOnAccount("user-uuid", 61), "Revoked PIN removed");
+    require(controller->authenticateCredential(f.client, "user-uuid", "0082", *secondPINSlot) == AuthenticationResult::AUTHENTICATED &&
+        controller->getAccountCredentialPublicData("user-uuid", *secondPINSlot).expirationTimestamp == secondPINData.expirationTimestamp,
+        "Replacing and revoking one PIN leaves the other credential unchanged");
+    auto expiredPIN = controller->createNewCredential(*secondPINSlot, "0082", false);
+    expiredPIN.expirationTimestamp = time(nullptr) - 10;
+    require(controller->changeAccountCredential(f.client, "user-uuid", "user-uuid", expiredPIN, *secondPINSlot) &&
+        controller->authenticateCredential(f.client, "user-uuid", "0082", *secondPINSlot) == AuthenticationResult::EXPIRED_CREDENTIAL,
+        "PIN expiry uses the existing credential mechanism");
+
+    require(!controller->activateAccountCredential(f.client, "user-uuid", "user-uuid", 61, record, ""), "Cannot import a prehashed PIN as plaintext");
+    require(controller->activateAccountCredential(f.client, "user-uuid", "user-uuid", 61, "0029", ""), "Activate PIN through existing credential API");
+    Mantids30::Core::Memory::Abstract::UINT32 leaks;
+    require(f.sql.qSelectSingleRow("SELECT COUNT(*) FROM logs.securityEvents_accountCredentials WHERE "
+        "instr(eventDescription,'0007') > 0 OR instr(eventDescription,'0029') > 0 OR instr(eventDescription,'KKKKKKKK') > 0;", {}, {&leaks}) &&
+        leaks.getValue() == 0, "Credential audit logs omit PINs and peppers");
+    // Existing account disabling requires another administrator to remain available.
+    f.exec("INSERT INTO iam.accounts(accountUUID,expiration,isAdmin,isEnabled,isBlocked,isAccountConfirmed) "
+           "VALUES('pin-test-admin','9999-12-31 23:59:59',1,1,0,1)");
+    // Exhaust the existing policy counter; PIN adds no separate retry state.
+    const auto maxTries = controller->getGlobalAuthenticationPolicy().maxTries;
+    for (unsigned i = 0; i < maxTries; ++i)
+    {
+        controller->authenticateCredential(f.client, "user-uuid", "9999", 61);
+    }
+    require(!f.identity->accounts->getAccountFlags("user-uuid").enabled || f.identity->accounts->getAccountFlags("user-uuid").blocked,
+        "Existing account lockout applies to PIN");
+    f.exec("UPDATE iam.accounts SET isEnabled=1,isBlocked=0 WHERE accountUUID='user-uuid'");
+    require(controller->setAccountCredentialLockedStatus(f.client, "user-uuid", "user-uuid", 61, false), "Clear existing PIN failures");
+    std::filesystem::remove(path);
+    require(!IS_CREDENTIAL_AUTHENTICATED(controller->authenticateCredential(f.client, "user-uuid", "0029", 61)), "Unavailable active key fails closed");
+    PinCrypto::configure({});
+}
+
 /** @brief Run all regressions without opening sockets or accessing service databases. */
 int main()
 {
@@ -2112,6 +2424,9 @@ int main()
         auto *legacyFixture = new Fixture(true);
         require(legacyFixture->identity->accounts->doesAccountExist("legacy-uuid") &&
             legacyFixture->identity->accounts->getAccountFlags("legacy-uuid").enabled, "Schema upgrade lost an existing account");
+        auto *pinFixture = new Fixture();
+        testPINKeyInitialization();
+        testPIN(*pinFixture);
         std::cout << "Security regression tests passed\n";
         return 0;
     }
