@@ -4,6 +4,43 @@
 
 #include <Mantids30/Core/Helpers/crypto.h>
 #include <Mantids30/Core/Helpers/encoders.h>
+#include <algorithm>
+#include <array>
+#include <openssl/hmac.h>
+
+bool CredentialValidator::isValidTOTPSecret(std::string_view secret)
+{
+    return secret.size() >= 16 && secret.size() <= 128 &&
+        std::all_of(secret.begin(), secret.end(), [](char c) {
+            return std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567").find(c) != std::string_view::npos;
+        });
+}
+
+bool CredentialValidator::isDistinctTOTPSecret(std::string_view primary, std::string_view candidate)
+{
+    if (!isValidTOTPSecret(candidate))
+    {
+        return false;
+    }
+    auto primaryKey = Mantids30::Core::Helpers::Encoders::decodeFromBase32(primary);
+    auto candidateKey = Mantids30::Core::Helpers::Encoders::decodeFromBase32(candidate);
+    std::array<unsigned char, 20> primaryDigest{}, candidateDigest{};
+    unsigned int primarySize = 0, candidateSize = 0;
+    constexpr std::string_view domain = "ufastauthd3:totp-identity:v1";
+    // OpenSSL applies the same key normalization as TOTP, including zero padding and long-key hashing.
+    const bool derived = !primaryKey.empty() && !candidateKey.empty() &&
+        HMAC(EVP_sha1(), primaryKey.data(), static_cast<int>(primaryKey.size()), reinterpret_cast<const unsigned char *>(domain.data()),
+             domain.size(), primaryDigest.data(), &primarySize) &&
+        HMAC(EVP_sha1(), candidateKey.data(), static_cast<int>(candidateKey.size()), reinterpret_cast<const unsigned char *>(domain.data()),
+             domain.size(), candidateDigest.data(), &candidateSize);
+    const bool distinct = derived && primarySize == primaryDigest.size() && candidateSize == candidateDigest.size() &&
+        CRYPTO_memcmp(primaryDigest.data(), candidateDigest.data(), primaryDigest.size()) != 0;
+    OPENSSL_cleanse(primaryKey.data(), primaryKey.size());
+    OPENSSL_cleanse(candidateKey.data(), candidateKey.size());
+    OPENSSL_cleanse(primaryDigest.data(), primaryDigest.size());
+    OPENSSL_cleanse(candidateDigest.data(), candidateDigest.size());
+    return distinct;
+}
 
 CredentialValidator::CredentialValidator()
 {
@@ -33,7 +70,7 @@ void CredentialValidator::cleanupExpiredTokens(void *asv)
 }
 
 AuthenticationResult CredentialValidator::validateStoredCredential(std::string_view accountUUID, const Credential &storedCredential, std::string_view passwordInput, std::string_view challengeSalt,
-                                                                   Mode authMode, bool *needsRehash)
+                                                                   Mode authMode, bool *needsRehash, bool trackOTP)
 {
     if (needsRehash)
     {
@@ -89,7 +126,7 @@ AuthenticationResult CredentialValidator::validateStoredCredential(std::string_v
         goto skipAuthMode;
     }
     case HashFunction::GAUTHTIME:
-        result = validateGAuth(std::string(accountUUID), storedCredential.hash, std::string(passwordInput)); // GAuth Time Based Token comparisson (seed,token)
+        result = validateGAuth(std::string(accountUUID), storedCredential.hash, std::string(passwordInput), trackOTP);
         goto skipAuthMode;
     }
 
@@ -124,7 +161,7 @@ AuthenticationResult CredentialValidator::validateChallenge(std::string_view pas
     return challengeInput == Mantids30::Core::Helpers::Crypto::calcSHA256(std::string(passwordFromDB) + std::string(challengeSalt)) ? AuthenticationResult::AUTHENTICATED : AuthenticationResult::AUTHENTICATION_FAILED;
 }
 
-AuthenticationResult CredentialValidator::validateGAuth(const std::string &accountUUID, const std::string &seed, const std::string &tokenInput)
+AuthenticationResult CredentialValidator::validateGAuth(const std::string &accountUUID, const std::string &seed, const std::string &tokenInput, bool trackOTP)
 {
     // Use the mutex to synchronize access to the cache and expirationQueue
     std::unique_lock<std::mutex> lock(cacheMutex);
@@ -132,7 +169,7 @@ AuthenticationResult CredentialValidator::validateGAuth(const std::string &accou
 
     // Check if the token is already in the cache and within the time limit
 
-    if (useTokenCache)
+    if (useTokenCache && trackOTP)
     {
         std::unordered_map<TokenCacheKey, time_t>::iterator cacheEntry = usedTokensCache.find(accountTokenKey);
         if (cacheEntry != usedTokensCache.end())
@@ -153,7 +190,7 @@ AuthenticationResult CredentialValidator::validateGAuth(const std::string &accou
     if (Mantids30::Core::Helpers::OTP::TOTP::verifyToken(seed, tokenInput))
     {
         // Add token to cache:
-        if (useTokenCache)
+        if (useTokenCache && trackOTP)
         {
             time_t now = time(nullptr);
             usedTokensCache[accountTokenKey] = now;

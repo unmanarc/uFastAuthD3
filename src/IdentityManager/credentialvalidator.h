@@ -70,6 +70,10 @@ class CredentialValidator
 public:
     CredentialValidator();
     virtual ~CredentialValidator() = default;
+    /** @brief Accept the canonical Base32 seed format used by authenticator provisioning. */
+    static bool isValidTOTPSecret(std::string_view secret);
+    /** @brief Require a valid alternate seed with a different effective HMAC-SHA1 key, rejecting crypto failures. */
+    static bool isDistinctTOTPSecret(std::string_view primary, std::string_view candidate);
 
     /**
      * @brief Returns the account confirmation token for a given account name.
@@ -155,10 +159,11 @@ protected:
      * @param challengeSalt The challenge salt to use for validation.
      * @param authMode The mode to use for authentication.
      * @param needsRehash Optional signal that successful verification requires a hash update.
+     * @param trackOTP Whether ordinary OTP replay tracking applies; one-use emergency verifiers are consumed transactionally instead.
      * @return A reason indicating whether the stored credential was valid or not.
      */
     [[nodiscard]] AuthenticationResult validateStoredCredential(std::string_view accountUUID, const Credential &storedCredential, std::string_view passwordInput, std::string_view challengeSalt,
-                                                                Mode authMode, bool *needsRehash = nullptr);
+                                                                Mode authMode, bool *needsRehash = nullptr, bool trackOTP = true);
 
 private:
     /**
@@ -179,10 +184,11 @@ private:
     * @param accountUUID The account name associated with the token.
     * @param seed        The secret seed used for generating the token.
     * @param tokenInput  The Google Authenticator token to be validated.
+    * @param trackOTP    Whether to check and record ordinary OTP replay state.
     *
     * @return True if the token is valid, false otherwise.
     */
-    [[nodiscard]] AuthenticationResult validateGAuth(const std::string &accountUUID, const std::string &seed, const std::string &tokenInput);
+    [[nodiscard]] AuthenticationResult validateGAuth(const std::string &accountUUID, const std::string &seed, const std::string &tokenInput, bool trackOTP);
 
     // Add a cache to store used tokens with timestamps
     std::unordered_map<TokenCacheKey, time_t> usedTokensCache;
