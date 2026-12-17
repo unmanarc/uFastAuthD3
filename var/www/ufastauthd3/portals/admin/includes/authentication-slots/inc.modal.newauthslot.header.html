@@ -1,6 +1,7 @@
 <script>
 
     function createAuthSlotClearParameters() {
+        $("#createPINMinLength, #createPINMaxLength").val(4);
         $("#createDescription").val('Password Slot');
         $("#createFunction").val('1');
         $("#createDefaultExpiration").val('31536000');
@@ -19,22 +20,24 @@
         $('#createFunction').off('change.authSlot').on('change.authSlot', function () {
             const $dropdown = $(this);
             const wasFocused = document.activeElement;
+            const isPIN = $dropdown.val() === '6';
+            $('#createPINLengths').toggleClass('d-none', !isPIN);
+            $('#createStrengthForm').toggleClass('d-none', isPIN);
+            $('#strength-tab-create').text(isPIN ? 'PIN Validation' : 'Password Strength Validation');
+
+            const defaultDescriptions = ['Password Slot', 'TOTP Slot', 'Personal Identification Number'];
+            if (defaultDescriptions.includes($('#createDescription').val())) {
+                const description = isPIN ? 'Personal Identification Number' : ($dropdown.val() === '5' ? 'TOTP Slot' : 'Password Slot');
+                $('#createDescription').val(description);
+            }
 
             if ($dropdown.val() == '5') { // TOTP
                 $('#totp-tab-create').parent().show();
                 $('#strength-tab-create').parent().hide();
 
-                if ($("#createDescription").val() == 'Password Slot') {
-                    $("#createDescription").val('TOTP Slot');
-                }
-
             } else {
                 $('#totp-tab-create').parent().hide();
                 $('#strength-tab-create').parent().show();
-
-                if ($("#createDescription").val() == 'TOTP Slot') {
-                    $("#createDescription").val('Password Slot');
-                }
             }
 
             // Always keep "Slot Details" as the active tab
@@ -46,6 +49,9 @@
     }
 
     function ajaxCreateAuthSlot() {
+        if ($('#createFunction').val() === '6' && !validatePINSlotBounds('create')) {
+            return;
+        }
 
         $.ajax({
             url: '/api/v1/createAuthenticationSlot',
@@ -56,7 +62,7 @@
                 description: $("#createDescription").val(),
                 defaultExpirationSeconds: parseInt($("#createDefaultExpiration").val()),
                 canSkipWhenExpired: $("#createCanSkipWhenExpired").is(":checked"),
-                strengthJSONValidator: buildStrengthJSON('#createStrengthForm'),
+                strengthJSONValidator: $('#createFunction').val() === '6' ? pinSlotBounds('create') : buildStrengthJSON('#createStrengthForm'),
                 totp2FAStepsToleranceWindow: parseInt($("#createTotp2FAStepsToleranceWindow").val())
             }),
             success: function (response, textStatus, xhr) {
@@ -176,4 +182,15 @@
 
                     <div class="tab-pane" id="strengthCreate" role="tabpanel" aria-labelledby="strength-tab-create"
                         style="min-height: 500px;">
+                        <div id="createPINLengths" class="row mb-3 d-none">
+                            <div class="col-md-6">
+                                <label for="createPINMinLength" class="form-label">Minimum PIN length</label>
+                                <input type="number" id="createPINMinLength" class="form-control" min="4" max="128" step="1" value="4">
+                            </div>
+                            <div class="col-md-6">
+                                <label for="createPINMaxLength" class="form-label">Maximum PIN length</label>
+                                <input type="number" id="createPINMaxLength" class="form-control" min="4" max="128" step="1" value="4">
+                            </div>
+                        </div>
+
                         <div id="createStrengthForm">

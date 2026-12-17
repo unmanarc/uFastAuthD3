@@ -74,6 +74,7 @@
             tone: 'info',
             help: 'An authenticator app generates short-lived codes from a shared secret. Use with a password for two-factor authentication. Codes can still be stolen through phishing; protect the shared secret.'
         }
+        ,{label: 'PIN', badge: 'PIN', tone: 'success', help: 'UUID-bound HMAC and Argon2id. Requires a protected server key file.'}
     ];
 
     /** @brief Render a method with a security badge accessible by mouse and keyboard. */

@@ -35,6 +35,12 @@
 
         updatePrettyTime('editDefaultExpiration', 'editDefaultExpirationPretty');
 
+        const isPIN = slot.passwordFunction === 6;
+        $('#editPINLengths').toggleClass('d-none', !isPIN);
+        $('#editStrengthForm').toggleClass('d-none', isPIN);
+        $('#strength-tab-edit').text(isPIN ? 'PIN Validation' : 'Password Strength Validation');
+        $('#editPINMinLength').val(slot.pinMinLength ?? 4);
+        $('#editPINMaxLength').val(slot.pinMaxLength ?? 4);
         const isTotp = (slot['passwordFunction'] == 5);
 
         if (isTotp) {
@@ -51,6 +57,9 @@
     }
 
     function ajaxEditAuthSlot() {
+        if ($('#editFunction').val() === '6' && !validatePINSlotBounds('edit')) {
+            return;
+        }
 
         $.ajax({
             url: '/api/v1/updateAuthenticationSlot',
@@ -61,7 +70,7 @@
                 description: $("#editDescription").val(),
                 defaultExpirationSeconds: parseInt($("#editDefaultExpiration").val()),
                 canSkipWhenExpired: $("#editCanSkipWhenExpired").is(":checked"),
-                strengthJSONValidator: buildStrengthJSON('#editStrengthForm'),
+                strengthJSONValidator: $('#editFunction').val() === '6' ? pinSlotBounds('edit') : buildStrengthJSON('#editStrengthForm'),
                 totp2FAStepsToleranceWindow: parseInt($("#editTotp2FAStepsToleranceWindow").val())
             }),
             success: function (response, textStatus, xhr) {

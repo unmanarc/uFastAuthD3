@@ -117,4 +117,15 @@
                     <div class="tab-pane" id="strengthEdit" role="tabpanel" aria-labelledby="strength-tab-edit"
                         style="min-height: 500px;">
 
+                        <div id="editPINLengths" class="row mb-3 d-none">
+                            <div class="col-md-6">
+                                <label for="editPINMinLength" class="form-label">Minimum PIN length</label>
+                                <input type="number" id="editPINMinLength" class="form-control" min="4" max="128" step="1" value="4">
+                            </div>
+                            <div class="col-md-6">
+                                <label for="editPINMaxLength" class="form-label">Maximum PIN length</label>
+                                <input type="number" id="editPINMaxLength" class="form-control" min="4" max="128" step="1" value="4">
+                            </div>
+                        </div>
+
                         <div id="editStrengthForm">

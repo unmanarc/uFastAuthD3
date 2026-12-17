@@ -232,4 +232,22 @@
         toggleStrengthEnabled($container);
         initStrengthNumberBounds($container);
     }
+    /** @brief Read the only validation options supported by a PIN slot. */
+    function pinSlotBounds(prefix) {
+        return {
+            minLength: Number($('#' + prefix + 'PINMinLength').val()),
+            maxLength: Number($('#' + prefix + 'PINMaxLength').val())
+        };
+    }
+
+    /** @brief Reject malformed or inverted PIN limits before saving a slot. */
+    function validatePINSlotBounds(prefix) {
+        const bounds = pinSlotBounds(prefix);
+        const valid = Number.isInteger(bounds.minLength) && Number.isInteger(bounds.maxLength) &&
+            bounds.minLength >= 4 && bounds.maxLength <= 128 && bounds.minLength <= bounds.maxLength;
+        if (!valid) {
+            showTextToastError('PIN length must be between 4 and 128, with minimum no greater than maximum.');
+        }
+        return valid;
+    }
 </script>
