@@ -29,6 +29,14 @@ using namespace Mantids30;
 
 bool AuthStorageImpl::createAuth()
 {
+    const boost::property_tree::ptree emptyPINConfig;
+    const auto &pinConfig = Globals::pConfig.get_child("PIN", emptyPINConfig);
+    PinCrypto::configure(pinConfig);
+    if (!pinConfig.empty() && !PinCrypto::ensureActiveKey())
+    {
+        LOG_APP->log0(__func__, Logs::LogLevel::CRITICAL, "Failed to initialize the protected PIN key file.");
+        return false;
+    }
     std::string sDriverName = Globals::pConfig.get<std::string>("Auth.Driver", "");
 
     IdentityManager_DB *identityManager = nullptr;

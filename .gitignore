@@ -98,3 +98,7 @@ TODO.md
 
 # Portal-managed global configuration
 etc/ufastauthd3/global-settings.generated.conf
+
+# PIN secret key and directory placeholder
+/etc/ufastauthd3/secrets/pin-*.key
+!/etc/ufastauthd3/secrets/.gitkeep
