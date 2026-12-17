@@ -115,11 +115,16 @@ reset/rotation races. This may limit throughput; size deployment capacity accord
    still require their original key; there is no bulk rehash without knowing their
    PINs. Marking a credential as must-change alone does not migrate its stored hash.
 
-For a read-only inventory, run this query against the configured IAM SQLite file:
+For a read-only inventory of normal and Emergency Lock PIN records, run this query against the configured IAM SQLite file:
 
 ```sql
+WITH pinRecords AS (
+    SELECT f_AuthSlotId, hash FROM accountCredentials
+    UNION ALL
+    SELECT f_AuthSlotId, hash FROM accountDuressCredentials
+)
 SELECT json_extract(c.hash, '$.key') AS keyId, COUNT(*) AS credentials
-FROM accountCredentials AS c
+FROM pinRecords AS c
 JOIN authenticationSlots AS s ON s.slotId = c.f_AuthSlotId
 WHERE s.function = 6 AND json_valid(c.hash)
 GROUP BY json_extract(c.hash, '$.key');
@@ -159,6 +164,9 @@ on the server before verifying credentials or changing retry counters.
 The browser uses rejection sampling plus Fisher-Yates with `crypto.getRandomValues`.
 The layout stays fixed during entry, changes on each challenge/failure, and input is
 cleared on submission, cancellation, page exit and a 60-second local expiry.
+The deadline is also checked on window focus and each input action, so a delayed
+background-tab timer cannot extend entry or confirmation. Disposed pads ignore queued
+actions and repeated cleanup, even when a new pad reuses their container.
 Physical digits, Backspace and Escape work alongside tab navigation and native button
 activation. PINs use JSON request bodies on the existing authorization endpoint and
 retain the framework's signed transient state, policy checks and session protections.
